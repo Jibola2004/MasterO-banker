@@ -1,0 +1,286 @@
+'use client';
+
+import { useState, useTransition } from 'react';
+import { useForm, useFieldArray, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { QuestionSubmissionSchema, type QuestionSubmissionInput } from '@/core/schemas/question.schema';
+import { createQuestionAction } from '@/app/(dashboard)/questions/actions';
+import { RichTextEditor } from '@/components/editor/rich-text-editor';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
+
+// 1. Flat interface with acceptableAnswers as an object array for useFieldArray
+interface QuestionFormValues {
+  type: 'mcq' | 'true_false' | 'short_answer';
+  subjectId: string;
+  topicId?: string;
+  subTopicId?: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  tags: string[];
+  content: string;
+  options: { id: string; text: string; isCorrect: boolean }[];
+  correctAnswer?: boolean;
+  acceptableAnswers: { value: string }[]; // Changed from string[] to object array
+  caseSensitive?: boolean;
+}
+
+interface QuestionFormProps {
+  subjects: { id: string; name: string }[];
+}
+
+export function QuestionForm({ subjects }: QuestionFormProps) {
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const form = useForm<QuestionFormValues>({
+    resolver: zodResolver(QuestionSubmissionSchema) as any,
+    defaultValues: {
+      type: 'mcq',
+      subjectId: '',
+      difficulty: 'medium',
+      tags: [],
+      content: '',
+      options: [
+        { id: 'A', text: '', isCorrect: true },
+        { id: 'B', text: '', isCorrect: false },
+      ],
+      acceptableAnswers: [{ value: '' }], // Initialize with object structure
+      correctAnswer: true,
+    },
+  });
+
+  const selectedType = useWatch({ control: form.control, name: 'type' });
+
+  const { fields: mcqFields, append: appendMcq, remove: removeMcq } = useFieldArray({
+    control: form.control,
+    name: 'options',
+  });
+
+  const { fields: saFields, append: appendSa, remove: removeSa } = useFieldArray({
+    control: form.control,
+    name: 'acceptableAnswers',
+  });
+
+  const onSubmit = (data: QuestionFormValues) => {
+    setError(null);
+    setSuccessMsg(null);
+
+    startTransition(async () => {
+      // 2. Map the object array back to a simple string array for the Zod schema
+      const formattedData = {
+        ...data,
+        acceptableAnswers: data.acceptableAnswers?.map((a) => a.value) || [],
+      };
+
+      const result = await createQuestionAction(formattedData as QuestionSubmissionInput);
+
+      if (!result.success) {
+        setError(result.error);
+      } else {
+        setSuccessMsg(result.message || 'Question successfully saved as draft.');
+        form.reset();
+      }
+    });
+  };
+
+  return (
+    <div className="rounded-xl border bg-white p-8 shadow-sm">
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+          {error && <div className="rounded-md bg-red-50 p-4 text-sm text-red-600">{error}</div>}
+          {successMsg && <div className="rounded-md bg-green-50 p-4 text-sm text-green-600">{successMsg}</div>}
+
+          {/* Global Taxonomy & Metadata */}
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <FormField
+              control={form.control}
+              name="subjectId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Subject</FormLabel>
+                  <FormControl>
+                    <select
+                      className="flex h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+                      disabled={isPending}
+                      {...field}
+                    >
+                      <option value="" disabled>Select a subject...</option>
+                      {subjects.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="difficulty"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Difficulty</FormLabel>
+                  <FormControl>
+                    <select
+                      className="flex h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+                      disabled={isPending}
+                      {...field}
+                    >
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="type"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Question Type</FormLabel>
+                  <FormControl>
+                    <select
+                      className="flex h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+                      disabled={isPending}
+                      {...field}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        if (e.target.value === 'mcq') form.setValue('options', [{ id: 'A', text: '', isCorrect: true }, { id: 'B', text: '', isCorrect: false }]);
+                        if (e.target.value === 'short_answer') form.setValue('acceptableAnswers', [{ value: '' }]); // Sets object structure
+                      }}
+                    >
+                      <option value="mcq">Multiple Choice</option>
+                      <option value="true_false">True / False</option>
+                      <option value="short_answer">Short Answer</option>
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+
+          {/* Rich Text Editor */}
+          <FormField
+            control={form.control}
+            name="content"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Question Content (Text, Images, Equations)</FormLabel>
+                <FormControl>
+                  <RichTextEditor value={field.value} onChange={field.onChange} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          {/* Dynamic Fields */}
+          <div className="rounded-lg border bg-gray-50 p-6">
+            <h4 className="mb-4 font-semibold text-gray-900">Answer Configuration</h4>
+            
+            {/* MCQ */}
+            {selectedType === 'mcq' && (
+              <div className="space-y-4">
+                {mcqFields.map((field, index) => (
+                  <div key={field.id} className="flex items-center space-x-4">
+                    <FormField
+                      control={form.control}
+                      name={`options.${index}.isCorrect`}
+                      render={({ field: checkboxField }) => (
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                          checked={checkboxField.value}
+                          onChange={checkboxField.onChange}
+                        />
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name={`options.${index}.text`}
+                      render={({ field: inputField }) => (
+                        <FormItem className="flex-1 space-y-0">
+                          <FormControl>
+                            <Input placeholder={`Option ${index + 1}`} {...inputField} />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <Button type="button" variant="outline" size="sm" onClick={() => removeMcq(index)}>Remove</Button>
+                  </div>
+                ))}
+                {form.formState.errors.options?.root && (
+                  <p className="text-sm font-medium text-red-500">{form.formState.errors.options.root.message}</p>
+                )}
+                <Button type="button" variant="outline" onClick={() => appendMcq({ id: crypto.randomUUID(), text: '', isCorrect: false })}>
+                  + Add Option
+                </Button>
+              </div>
+            )}
+
+            {/* TRUE/FALSE */}
+            {selectedType === 'true_false' && (
+              <FormField
+                control={form.control}
+                name="correctAnswer"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormControl>
+                      <select
+                        className="flex h-10 w-full max-w-xs rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                        onChange={(e) => field.onChange(e.target.value === 'true')}
+                        value={field.value !== undefined ? String(field.value) : ""}
+                      >
+                        <option value="" disabled>Select correct answer...</option>
+                        <option value="true">True</option>
+                        <option value="false">False</option>
+                      </select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {/* SHORT ANSWER */}
+            {selectedType === 'short_answer' && (
+              <div className="space-y-4">
+                {saFields.map((field, index) => (
+                  <div key={field.id} className="flex items-center space-x-4">
+                    <FormField
+                      control={form.control}
+                      name={`acceptableAnswers.${index}.value`} // Bind to the object's value property
+                      render={({ field: inputField }) => (
+                        <FormItem className="flex-1 space-y-0">
+                          <FormControl>
+                            <Input placeholder="Enter an acceptable text answer..." {...inputField} />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <Button type="button" variant="outline" size="sm" onClick={() => removeSa(index)}>Remove</Button>
+                  </div>
+                ))}
+                <Button type="button" variant="outline" onClick={() => appendSa({ value: '' })}>
+                  + Add Acceptable Answer
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <Button type="submit" size="lg" className="w-full md:w-auto" disabled={isPending}>
+            {isPending ? 'Saving to Database...' : 'Save Draft Question'}
+          </Button>
+        </form>
+      </Form>
+    </div>
+  );
+}
