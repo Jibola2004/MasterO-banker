@@ -58,4 +58,46 @@ export class QuestionRepository {
 
     return urlData.publicUrl;
   }
+
+
+  async getQuestionsForTable() {
+    const { data, error } = await this.supabase
+      .from('questions')
+      .select(`
+        id,
+        type,
+        difficulty,
+        status,
+        is_flagged,
+        created_at,
+        subjects ( name ),
+        users ( full_name )
+      `)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('[QuestionRepository.getQuestionsForTable] Error:', error.message);
+      throw new Error('Failed to retrieve questions for the data table.');
+    }
+
+    // Map the nested Supabase joins into a flat structure for TanStack Table
+    return data.map((q: any) => ({
+      id: q.id,
+      type: q.type,
+      difficulty: q.difficulty,
+      status: q.status,
+      isFlagged: q.is_flagged,
+      createdAt: q.created_at,
+      subjectName: q.subjects?.name || 'Unknown Subject',
+      authorName: q.users?.full_name || 'Unknown Author',
+    }));
+  }
+
+
+
 }
+
+/**
+   * Fetches all questions with their related subject and author details for the datagrid.
+   */
+  

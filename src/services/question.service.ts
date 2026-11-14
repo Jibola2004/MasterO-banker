@@ -57,4 +57,9 @@ export class QuestionService {
 
     return await this.questionRepository.uploadInlineImage(file, uniqueFileName);
   }
+
+
+  async getDashboardQuestions() {
+    return await this.questionRepository.getQuestionsForTable();
+  }
 }
