@@ -57,3 +57,58 @@ export async function uploadQuestionImageAction(formData: FormData): Promise<Act
     return { success: false, error: error.message || 'Image upload failed.' };
   }
 }
+
+export async function deleteQuestionAction(id: string): Promise<ActionResponse> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const repository = new QuestionRepository(supabase);
+    const service = new QuestionService(repository);
+
+    await service.deleteQuestion(id);
+    revalidatePath('/questions');
+    
+    return { success: true, message: 'Question deleted successfully.' };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Failed to delete question.' };
+  }
+}
+
+export async function updateQuestionStatusAction(id: string, status: string): Promise<ActionResponse> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const repository = new QuestionRepository(supabase);
+    const service = new QuestionService(repository);
+
+    await service.updateStatus(id, status);
+    revalidatePath('/questions');
+    
+    return { success: true, message: `Status updated to ${status}.` };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Failed to update status.' };
+  }
+}
+
+export async function editQuestionAction(id: string, data: QuestionSubmissionInput): Promise<ActionResponse> {
+  const validatedFields = QuestionSubmissionSchema.safeParse(data);
+  
+  if (!validatedFields.success) {
+    return { success: false, error: validatedFields.error.issues[0].message };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const repository = new QuestionRepository(supabase);
+    const service = new QuestionService(repository);
+
+    await service.editQuestion(id, validatedFields.data, user.id);
+
+    revalidatePath('/questions');
+    return { success: true, message: 'Question updated successfully.' };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Failed to update question.' };
+  }
+}

@@ -11,6 +11,7 @@ export class QuestionRepository {
    * Inserts a new question with its QTI-ready JSONB metadata.
    */
   async createQuestion(payload: {
+    parent_id?: string;
     subject_id: string;
     topic_id?: string;
     sub_topic_id?: string;
@@ -93,11 +94,70 @@ export class QuestionRepository {
     }));
   }
 
+/**
+   * Deletes a question by ID.
+   */
+  async deleteQuestion(id: string) {
+    const { error } = await this.supabase
+      .from('questions')
+      .delete()
+      .eq('id', id);
 
+    if (error) {
+      console.error('[QuestionRepository.deleteQuestion] Error:', error.message);
+      throw new Error('Failed to delete the question.');
+    }
+  }
+
+  /**
+   * Updates a question's workflow status.
+   */
+  async updateQuestionStatus(id: string, status: 'draft' | 'pending' | 'approved' | 'rejected') {
+    const { error } = await this.supabase
+      .from('questions')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', id);
+
+    if (error) {
+      console.error('[QuestionRepository.updateQuestionStatus] Error:', error.message);
+      throw new Error('Failed to update question status.');
+    }
+  }
+
+  async getQuestionById(id: string) {
+    const { data, error } = await this.supabase
+      .from('questions')
+      .select(`
+        *,
+        subjects ( name ),
+        users ( full_name )
+      `)
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      console.error('[QuestionRepository.getQuestionById] Error:', error.message);
+      throw new Error('Failed to fetch the question.');
+    }
+    
+    return data;
+  }
+
+  async updateQuestion(id: string, payload: any) {
+    const { data, error } = await this.supabase
+      .from('questions')
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('[QuestionRepository.updateQuestion] Error:', error.message);
+      throw new Error('Failed to update the question in the database.');
+    }
+    
+    return data;
+  }
 
 }
 
-/**
-   * Fetches all questions with their related subject and author details for the datagrid.
-   */
-  

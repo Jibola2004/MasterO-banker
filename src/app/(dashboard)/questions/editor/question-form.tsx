@@ -4,13 +4,13 @@ import { useState, useTransition } from 'react';
 import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { QuestionSubmissionSchema, type QuestionSubmissionInput } from '@/core/schemas/question.schema';
-import { createQuestionAction } from '@/app/(dashboard)/questions/actions';
+import { createQuestionAction, editQuestionAction } from '@/app/(dashboard)/questions/actions';
 import { RichTextEditor } from '@/components/editor/rich-text-editor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 
-// 1. Flat interface with acceptableAnswers as an object array for useFieldArray
+// Flat interface with acceptableAnswers as an object array for useFieldArray
 interface QuestionFormValues {
   type: 'mcq' | 'true_false' | 'short_answer';
   subjectId: string;
@@ -21,22 +21,25 @@ interface QuestionFormValues {
   content: string;
   options: { id: string; text: string; isCorrect: boolean }[];
   correctAnswer?: boolean;
-  acceptableAnswers: { value: string }[]; // Changed from string[] to object array
+  acceptableAnswers: { value: string }[];
   caseSensitive?: boolean;
 }
 
 interface QuestionFormProps {
   subjects: { id: string; name: string }[];
+  initialData?: any;
+  existingId?: string | null;
 }
 
-export function QuestionForm({ subjects }: QuestionFormProps) {
+export function QuestionForm({ subjects, initialData, existingId }: QuestionFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const form = useForm<QuestionFormValues>({
     resolver: zodResolver(QuestionSubmissionSchema) as any,
-    defaultValues: {
+    // Inject initialData for editing, or fall back to defaults for a new question
+    defaultValues: initialData || {
       type: 'mcq',
       subjectId: '',
       difficulty: 'medium',
@@ -46,7 +49,7 @@ export function QuestionForm({ subjects }: QuestionFormProps) {
         { id: 'A', text: '', isCorrect: true },
         { id: 'B', text: '', isCorrect: false },
       ],
-      acceptableAnswers: [{ value: '' }], // Initialize with object structure
+      acceptableAnswers: [{ value: '' }],
       correctAnswer: true,
     },
   });
@@ -68,19 +71,23 @@ export function QuestionForm({ subjects }: QuestionFormProps) {
     setSuccessMsg(null);
 
     startTransition(async () => {
-      // 2. Map the object array back to a simple string array for the Zod schema
+      // Map the object array back to a simple string array for the backend schema
       const formattedData = {
         ...data,
         acceptableAnswers: data.acceptableAnswers?.map((a) => a.value) || [],
       };
 
-      const result = await createQuestionAction(formattedData as QuestionSubmissionInput);
+      // Route to the correct server action based on whether we are editing
+      const result = existingId 
+        ? await editQuestionAction(existingId, formattedData as QuestionSubmissionInput)
+        : await createQuestionAction(formattedData as QuestionSubmissionInput);
 
       if (!result.success) {
         setError(result.error);
       } else {
-        setSuccessMsg(result.message || 'Question successfully saved as draft.');
-        form.reset();
+        setSuccessMsg(result.message || 'Question successfully saved.');
+        // Only reset the form if it's a completely new question
+        if (!existingId) form.reset(); 
       }
     });
   };
@@ -153,7 +160,7 @@ export function QuestionForm({ subjects }: QuestionFormProps) {
                       onChange={(e) => {
                         field.onChange(e);
                         if (e.target.value === 'mcq') form.setValue('options', [{ id: 'A', text: '', isCorrect: true }, { id: 'B', text: '', isCorrect: false }]);
-                        if (e.target.value === 'short_answer') form.setValue('acceptableAnswers', [{ value: '' }]); // Sets object structure
+                        if (e.target.value === 'short_answer') form.setValue('acceptableAnswers', [{ value: '' }]); 
                       }}
                     >
                       <option value="mcq">Multiple Choice</option>
@@ -257,7 +264,7 @@ export function QuestionForm({ subjects }: QuestionFormProps) {
                   <div key={field.id} className="flex items-center space-x-4">
                     <FormField
                       control={form.control}
-                      name={`acceptableAnswers.${index}.value`} // Bind to the object's value property
+                      name={`acceptableAnswers.${index}.value`} 
                       render={({ field: inputField }) => (
                         <FormItem className="flex-1 space-y-0">
                           <FormControl>
@@ -277,7 +284,7 @@ export function QuestionForm({ subjects }: QuestionFormProps) {
           </div>
 
           <Button type="submit" size="lg" className="w-full md:w-auto" disabled={isPending}>
-            {isPending ? 'Saving to Database...' : 'Save Draft Question'}
+            {isPending ? 'Saving to Database...' : existingId ? 'Update Question' : 'Save Draft Question'}
           </Button>
         </form>
       </Form>

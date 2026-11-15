@@ -10,6 +10,10 @@ describe('QuestionService Unit Tests', () => {
     mockRepository = {
       createQuestion: jest.fn(),
       uploadInlineImage: jest.fn(),
+      deleteQuestion: jest.fn(),        
+      updateQuestionStatus: jest.fn(),
+      getQuestionById: jest.fn(),  
+      updateQuestion: jest.fn(),
     };
     
     // 2. Inject the fake repository into our real service
@@ -82,5 +86,163 @@ describe('QuestionService Unit Tests', () => {
       .toThrow('Image size must be less than 1MB.');
       
     expect(mockRepository.uploadInlineImage).not.toHaveBeenCalled();
+  });
+describe('deleteQuestion', () => {
+    it('successfully validates a valid UUID and calls the repository', async () => {
+      // Arrange
+      const validId = '123e4567-e89b-12d3-a456-426614174000';
+      
+      // Act
+      await service.deleteQuestion(validId);
+      
+      // Assert
+      expect(mockRepository.deleteQuestion).toHaveBeenCalledTimes(1);
+      expect(mockRepository.deleteQuestion).toHaveBeenCalledWith(validId);
+    });
+
+    it('throws a validation error for an invalid UUID and protects the repository', async () => {
+      // Act & Assert
+      await expect(service.deleteQuestion('invalid-id'))
+        .rejects
+        .toThrow('Invalid question ID.');
+        
+      expect(mockRepository.deleteQuestion).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateStatus', () => {
+    it('successfully validates and routes a valid status update', async () => {
+      // Arrange
+      const validId = '123e4567-e89b-12d3-a456-426614174000';
+      const validStatus = 'approved';
+      
+      // Act
+      await service.updateStatus(validId, validStatus);
+      
+      // Assert
+      expect(mockRepository.updateQuestionStatus).toHaveBeenCalledTimes(1);
+      expect(mockRepository.updateQuestionStatus).toHaveBeenCalledWith(validId, validStatus);
+    });
+
+    it('throws a validation error for an invalid status string', async () => {
+      // Arrange
+      const validId = '123e4567-e89b-12d3-a456-426614174000';
+      
+      // Act & Assert
+      await expect(service.updateStatus(validId, 'published')) // 'published' is not in our enum
+        .rejects
+        .toThrow('Invalid status.');
+        
+      expect(mockRepository.updateQuestionStatus).not.toHaveBeenCalled();
+    });
+
+    it('throws a validation error for an invalid UUID during status update', async () => {
+      // Act & Assert
+      await expect(service.updateStatus('bad-id', 'pending'))
+        .rejects
+        .toThrow('Invalid question ID.');
+        
+      expect(mockRepository.updateQuestionStatus).not.toHaveBeenCalled();
+    });
+  });
+describe('getQuestionById', () => {
+    it('successfully validates a valid UUID and retrieves the question', async () => {
+      // Arrange
+      const validId = '123e4567-e89b-12d3-a456-426614174000';
+      const mockQuestion = {
+        id: validId,
+        type: 'mcq',
+        qti_metadata: { content: '<p>Test content</p>', options: [] }
+      };
+      mockRepository.getQuestionById.mockResolvedValue(mockQuestion);
+
+      // Act
+      const result = await service.getQuestionById(validId);
+
+      // Assert
+      expect(mockRepository.getQuestionById).toHaveBeenCalledTimes(1);
+      expect(mockRepository.getQuestionById).toHaveBeenCalledWith(validId);
+      expect(result).toEqual(mockQuestion);
+    });
+
+    it('throws a validation error for an invalid UUID and protects the repository', async () => {
+      // Act & Assert
+      await expect(service.getQuestionById('invalid-id'))
+        .rejects
+        .toThrow('Invalid question ID.');
+
+      expect(mockRepository.getQuestionById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('editQuestion', () => {
+    const validId = '123e4567-e89b-12d3-a456-426614174000';
+    const authorId = 'author-123';
+    
+    // A perfectly valid MCQ payload
+    const mockInput: QuestionSubmissionInput = {
+      type: 'mcq',
+      subjectId: '123e4567-e89b-12d3-a456-426614174000',
+      difficulty: 'medium',
+      tags: [],
+      content: '<p>Updated content</p>',
+      options: [
+        { id: 'A', text: 'Option A', isCorrect: true },
+        { id: 'B', text: 'Option B', isCorrect: false },
+      ]
+    };
+
+    it('updates a draft or pending question in place and forces status to draft', async () => {
+      // Arrange: Pretend the database returns a 'draft' question
+      mockRepository.getQuestionById.mockResolvedValue({ id: validId, status: 'draft' });
+
+      // Act
+      await service.editQuestion(validId, mockInput, authorId);
+
+      // Assert
+      expect(mockRepository.updateQuestion).toHaveBeenCalledTimes(1);
+      expect(mockRepository.updateQuestion).toHaveBeenCalledWith(validId, expect.objectContaining({
+        subject_id: mockInput.subjectId,
+        status: 'draft',
+      }));
+      expect(mockRepository.createQuestion).not.toHaveBeenCalled(); // No new version spawned
+    });
+
+    it('spawns a new draft version when editing an approved question', async () => {
+      // Arrange: Pretend the database returns an 'approved' question
+      mockRepository.getQuestionById.mockResolvedValue({ id: validId, status: 'approved' });
+
+      // Act
+      await service.editQuestion(validId, mockInput, authorId);
+
+      // Assert
+      expect(mockRepository.createQuestion).toHaveBeenCalledTimes(1);
+      expect(mockRepository.createQuestion).toHaveBeenCalledWith(expect.objectContaining({
+        parent_id: validId, // Must point back to the original
+        author_id: authorId,
+        status: 'draft',
+      }));
+      expect(mockRepository.updateQuestion).not.toHaveBeenCalled(); // Original is left untouched
+    });
+
+    it('throws a validation error for invalid input and protects the repository', async () => {
+      // Arrange: Provide exactly 2 options so it passes the min(2) check, but make both FALSE
+      const invalidInput: any = { 
+        ...mockInput, 
+        options: [
+          { id: 'A', text: 'Option A', isCorrect: false },
+          { id: 'B', text: 'Option B', isCorrect: false }
+        ] 
+      };
+
+      // Act & Assert
+      await expect(service.editQuestion(validId, invalidInput, authorId))
+        .rejects
+        .toThrow('At least one option must be marked as correct.');
+
+      expect(mockRepository.getQuestionById).not.toHaveBeenCalled();
+      expect(mockRepository.updateQuestion).not.toHaveBeenCalled();
+      expect(mockRepository.createQuestion).not.toHaveBeenCalled();
+    });
   });
 });

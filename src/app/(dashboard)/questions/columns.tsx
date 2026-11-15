@@ -1,8 +1,30 @@
 'use client';
 
+import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { ColumnDef } from '@tanstack/react-table';
+import { MoreHorizontal, Trash, Edit, CheckCircle, Eye } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  DropdownMenuGroup,
+} from '@/components/ui/dropdown-menu';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { deleteQuestionAction, updateQuestionStatusAction } from './actions';
 
-// This matches the flat structure returned by QuestionRepository.getQuestionsForTable()
 export type QuestionTableRow = {
   id: string;
   type: string;
@@ -12,6 +34,114 @@ export type QuestionTableRow = {
   createdAt: string;
   subjectName: string;
   authorName: string;
+};
+
+// 1. Extract the Action Cell to manage modal state and routing
+const ActionCell = ({ question }: { question: QuestionTableRow }) => {
+  const router = useRouter();
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [isPending, startTransition] = useTransition();
+
+  const handleDelete = () => {
+    // FIX: Close dialog immediately to prevent Radix UI portal unmount bugs (body lock)
+    setShowDeleteDialog(false);
+    startTransition(async () => {
+      const res = await deleteQuestionAction(question.id);
+      if (!res.success) alert(res.error);
+    });
+  };
+
+  const handleStatusUpdate = (e: React.MouseEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await updateQuestionStatusAction(question.id, 'pending');
+      if (!res.success) alert(res.error);
+    });
+  };
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger className="flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 focus:outline-none">
+          <span className="sr-only">Open menu</span>
+          <MoreHorizontal className="h-4 w-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => navigator.clipboard.writeText(question.id)}>
+              Copy Question ID
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          
+          <DropdownMenuSeparator />
+          
+          {/* View Content Route */}
+          <DropdownMenuItem 
+            className="cursor-pointer" 
+            onClick={() => router.push(`/questions/${question.id}`)}
+          >
+            <Eye className="mr-2 h-4 w-4" /> View Content
+          </DropdownMenuItem>
+          
+          {/* Edit Content Redirect */}
+          <DropdownMenuItem 
+            className="cursor-pointer" 
+            onClick={() => router.push(`/questions/editor?id=${question.id}`)}
+          >
+            <Edit className="mr-2 h-4 w-4" /> Edit Content
+          </DropdownMenuItem>
+          
+          {question.status === 'draft' && (
+            <DropdownMenuItem 
+              className="cursor-pointer text-blue-600"
+              onClick={handleStatusUpdate}
+              disabled={isPending}
+            >
+              <CheckCircle className="mr-2 h-4 w-4" /> Submit for Review
+            </DropdownMenuItem>
+          )}
+
+          <DropdownMenuSeparator />
+          
+          <DropdownMenuItem 
+            className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-700"
+            onSelect={(e) => {
+              e.preventDefault(); // Prevents dropdown from closing prematurely
+              setShowDeleteDialog(true);
+            }}
+          >
+            <Trash className="mr-2 h-4 w-4" /> Delete Question
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* Custom Delete Modal */}
+      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action will permanently delete the question and its associated media from the database. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={(e) => {
+                e.preventDefault();
+                handleDelete();
+              }} 
+              className="bg-red-600 hover:bg-red-700"
+              disabled={isPending}
+            >
+              {isPending ? 'Deleting...' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
 };
 
 export const columns: ColumnDef<QuestionTableRow>[] = [
@@ -75,12 +205,15 @@ export const columns: ColumnDef<QuestionTableRow>[] = [
     accessorKey: 'createdAt',
     header: 'Date Created',
     cell: ({ row }) => {
-      // Forcing a specific locale ('en-US') prevents server/client mismatches
       return new Date(row.getValue('createdAt')).toLocaleDateString('en-US', {
         year: 'numeric',
         month: 'short',
         day: 'numeric'
       });
     },
+  },
+  {
+    id: 'actions',
+    cell: ({ row }) => <ActionCell question={row.original} />,
   },
 ];

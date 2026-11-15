@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+
+
 // 1. Base schema for shared taxonomic and metadata properties
 const BaseQuestionSchema = z.object({
   subjectId: z.string().uuid({ message: "A valid subject is required." }),
@@ -46,5 +48,13 @@ export const QuestionSubmissionSchema = z.discriminatedUnion('type', [
   TrueFalseSchema,
   ShortAnswerSchema
 ]);
+
+
+export const QuestionIdSchema = z.string().uuid({ message: "Invalid question ID." });
+
+export const QuestionStatusSchema = z.enum(['draft', 'pending', 'approved', 'rejected'], { 
+  message: "Invalid status." 
+});
+
 
 export type QuestionSubmissionInput = z.infer<typeof QuestionSubmissionSchema>;
