@@ -158,6 +158,51 @@ export class QuestionRepository {
     
     return data;
   }
+  
+  /**
+   * Inserts multiple questions in a single batch operation using chunking to prevent payload limits.
+   */
+  async createQuestionsBatch(payloads: any[]) {
+    const CHUNK_SIZE = 500;
+    const results = [];
+
+    for (let i = 0; i < payloads.length; i += CHUNK_SIZE) {
+      const chunk = payloads.slice(i, i + CHUNK_SIZE);
+      const { data, error } = await this.supabase
+        .from('questions')
+        .insert(chunk)
+        .select();
+
+      if (error) {
+        console.error(`[QuestionRepository.createQuestionsBatch] Error at chunk ${i}:`, error.message);
+        throw new Error(`Failed to insert batch at row ${i}.`);
+      }
+      
+      if (data) results.push(...data);
+    }
+    return results;
+  }
+
+  /**
+   * Fetches all questions with relational data formatted for bulk export.
+   */
+  async exportQuestions() {
+    const { data, error } = await this.supabase
+      .from('questions')
+      .select(`
+        *,
+        subjects ( name ),
+        users ( full_name )
+      `)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('[QuestionRepository.exportQuestions] Error:', error.message);
+      throw new Error('Failed to retrieve questions for export.');
+    }
+
+    return data;
+  }
 
 }
 

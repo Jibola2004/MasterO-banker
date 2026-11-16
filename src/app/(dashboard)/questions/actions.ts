@@ -7,6 +7,10 @@ import { QuestionService } from '@/services/question.service';
 import { QuestionSubmissionInput, QuestionSubmissionSchema } from '@/core/schemas/question.schema';
 import type { ActionResponse } from '@/core/types/action-response';
 
+
+import { TaxonomyRepository } from '@/repositories/taxonomy.repository';
+import { TaxonomyService } from '@/services/taxonomy.service';
+
 export async function createQuestionAction(data: QuestionSubmissionInput): Promise<ActionResponse> {
   // 1. Initial schema validation
   const validatedFields = QuestionSubmissionSchema.safeParse(data);
@@ -110,5 +114,63 @@ export async function editQuestionAction(id: string, data: QuestionSubmissionInp
     return { success: true, message: 'Question updated successfully.' };
   } catch (error: any) {
     return { success: false, error: error.message || 'Failed to update question.' };
+  }
+}
+
+
+export async function bulkImportQuestionsAction(formData: FormData): Promise<ActionResponse> {
+  const file = formData.get('file') as File;
+  
+  if (!file) {
+    return { success: false, error: 'No file provided for upload.' };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const questionRepository = new QuestionRepository(supabase);
+    const questionService = new QuestionService(questionRepository);
+    const taxonomyRepository = new TaxonomyRepository(supabase);
+    const taxonomyService = new TaxonomyService(taxonomyRepository);
+
+    // Fetch subjects for mapping
+    const subjects = await taxonomyService.getAllSubjects();
+    
+    // Extract ArrayBuffer for the SheetJS parser
+    const arrayBuffer = await file.arrayBuffer();
+
+    // Execute business logic
+    await questionService.processBulkImport(arrayBuffer, user.id, subjects || []);
+
+    revalidatePath('/questions');
+    return { success: true, message: 'Questions successfully imported as Drafts.' };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Bulk import failed.' };
+  }
+}
+
+
+export async function bulkExportQuestionsAction(): Promise<ActionResponse<string>> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const questionRepository = new QuestionRepository(supabase);
+    const questionService = new QuestionService(questionRepository);
+
+    // Generate the Excel buffer
+    const fileBuffer = await questionService.generateExportFile();
+    
+    // Convert to Base64 so it can safely cross the Server Action boundary to the client
+    const base64Data = fileBuffer.toString('base64');
+
+    return { success: true, data: base64Data };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Bulk export failed.' };
   }
 }

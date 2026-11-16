@@ -57,4 +57,30 @@ export const QuestionStatusSchema = z.enum(['draft', 'pending', 'approved', 'rej
 });
 
 
+// --- Bulk Import Schemas ---
+
+export const BulkImportRowSchema = z.object({
+  'Subject Name': z.coerce.string().min(1, { message: "Subject Name is required." }),
+  
+  // Fixed the enum parameter to use the standard 'message' key
+  'Type': z.enum(['mcq', 'true_false', 'short_answer'], {
+    message: "Type must be 'mcq', 'true_false', or 'short_answer'."
+  }),
+  
+  'Difficulty': z.coerce.string().default('medium'),
+  'Content': z.coerce.string().min(1, { message: "Question content cannot be empty." }),
+  'Option A': z.coerce.string().optional(),
+  'Option B': z.coerce.string().optional(),
+  'Option C': z.coerce.string().optional(),
+  'Option D': z.coerce.string().optional(),
+  'Correct Answer': z.coerce.string().min(1, { message: "Correct Answer is required." }),
+  'Tags': z.coerce.string().optional(),
+});
+
+export const BulkImportPayloadSchema = z.array(BulkImportRowSchema).min(1, { 
+  message: "The uploaded file contains no valid data rows." 
+});
+
+export type BulkImportRowInput = z.infer<typeof BulkImportRowSchema>;
+
 export type QuestionSubmissionInput = z.infer<typeof QuestionSubmissionSchema>;
