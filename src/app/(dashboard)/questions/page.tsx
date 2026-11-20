@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { connection } from 'next/server';
 import Link from 'next/link';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -7,19 +8,24 @@ import { DataTable } from './data-table';
 import { columns } from './columns';
 import { Button } from '@/components/ui/button';
 
-export default async function QuestionsPage() {
-  // Opt into dynamic request-time rendering
+// 1. Dynamic data-fetching component isolated inside Suspense
+async function QuestionsDataSection() {
+  // Opt into dynamic request-time rendering inside the Suspense boundary
   await connection();
 
-  // 1. Instantiate Dependencies
+  // Instantiate Dependencies
   const supabase = await createServerSupabaseClient();
   const questionRepository = new QuestionRepository(supabase);
   const questionService = new QuestionService(questionRepository);
 
-  // 2. Fetch the Data via the Service Layer
+  // Fetch the Data via the Service Layer
   const questions = await questionService.getDashboardQuestions();
 
-  // 3. Render the UI
+  return <DataTable columns={columns} data={questions || []} />;
+}
+
+// 2. Static Page Shell (Prerenders immediately without blocking)
+export default function QuestionsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -37,7 +43,16 @@ export default async function QuestionsPage() {
         </Link>
       </div>
 
-      <DataTable columns={columns} data={questions || []} />
+      {/* 3. Stream the dynamic table */}
+      <Suspense
+        fallback={
+          <div className="rounded-md border bg-white p-12 text-center text-sm text-gray-500">
+            Loading question repository...
+          </div>
+        }
+      >
+        <QuestionsDataSection />
+      </Suspense>
     </div>
   );
 }

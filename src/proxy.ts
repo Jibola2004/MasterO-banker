@@ -1,6 +1,13 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+function getHomeRouteForRole(role: string | null): string {
+  if (role === 'Superuser' || role === 'Admin') return '/admin';
+  if (role === 'HOD') return '/hod';
+  if (role === 'Teacher') return '/questions';
+  return '/pending-approval';
+}
+
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request: {
@@ -34,8 +41,92 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // This refreshes the session if it's expired
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { pathname } = request.nextUrl;
+
+  const isAuthPage =
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/register') ||
+    pathname.startsWith('/forgot-password') ||
+    pathname.startsWith('/verify-otp');
+
+  const isPublicRoute = pathname === '/' || isAuthPage;
+
+  // 1. Block unauthenticated access to all non-public routes
+  if (!user && !isPublicRoute) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/login';
+    return NextResponse.redirect(url);
+  }
+
+  // 2. Enforce role-based routing for authenticated users
+  if (user && pathname !== '/') {
+    const { data: roleData } = await supabase
+      .from('user_roles')
+      .select('roles(name)')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+  const rolesField = roleData?.roles as unknown as
+      | { name?: string }
+      | { name?: string }[]
+      | null
+      | undefined;
+
+    const roleName = Array.isArray(rolesField)
+      ? rolesField[0]?.name
+      : rolesField?.name;
+
+    const effectiveRole = roleName || 'Unassigned';
+    const defaultHome = getHomeRouteForRole(effectiveRole);
+
+    // Redirect logged-in users away from auth pages to their dashboard
+    if (isAuthPage) {
+      const url = request.nextUrl.clone();
+      url.pathname = defaultHome;
+      return NextResponse.redirect(url);
+    }
+
+    // Lock Unassigned users strictly inside /pending-approval
+    if (effectiveRole === 'Unassigned' && !pathname.startsWith('/pending-approval')) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/pending-approval';
+      return NextResponse.redirect(url);
+    }
+
+    // Prevent approved users from getting stuck on /pending-approval
+    if (effectiveRole !== 'Unassigned' && pathname.startsWith('/pending-approval')) {
+      const url = request.nextUrl.clone();
+      url.pathname = defaultHome;
+      return NextResponse.redirect(url);
+    }
+
+    // Protect /admin/* from non-Admin/Superuser roles
+    if (
+      pathname.startsWith('/admin') &&
+      effectiveRole !== 'Admin' &&
+      effectiveRole !== 'Superuser'
+    ) {
+      const url = request.nextUrl.clone();
+      url.pathname = defaultHome;
+      return NextResponse.redirect(url);
+    }
+
+    // Protect /hod/* from roles below HOD
+    if (
+      pathname.startsWith('/hod') &&
+      effectiveRole !== 'HOD' &&
+      effectiveRole !== 'Admin' &&
+      effectiveRole !== 'Superuser'
+    ) {
+      const url = request.nextUrl.clone();
+      url.pathname = defaultHome;
+      return NextResponse.redirect(url);
+    }
+  }
 
   return supabaseResponse;
 }

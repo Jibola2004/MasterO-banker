@@ -1,15 +1,24 @@
+
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: [
+    "08p9cxp8-3000.euw.devtunnels.ms",
+  ],
 
-   experimental: {
+  experimental: {
     serverActions: {
-      bodySizeLimit: "5mb", // Bumps the limit so 1MB images pass through safely
+      bodySizeLimit: "5mb",
+      allowedOrigins: [
+        "localhost:3000",
+        "08p9cxp8-3000.euw.devtunnels.ms",
+      ],
     },
   },
-  /* config options here */
+
   cacheComponents: true,
   partialPrefetching: true,
+
   turbopack: {
     rules: {
       "*.css": {
