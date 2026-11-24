@@ -129,65 +129,91 @@ export class QuestionService {
   }
 
 
-  async processBulkImport(fileBuffer: ArrayBuffer, authorId: string, availableSubjects: { id: string; name: string }[]) {
-    // 1. Read the file
+  
+  async processBulkImport(
+    fileBuffer: ArrayBuffer,
+    authorId: string,
+    availableSubjects: { id: string; name: string }[]
+  ) {
     const workbook = xlsx.read(fileBuffer, { type: 'buffer' });
     const worksheet = workbook.Sheets[workbook.SheetNames[0]];
     const rawData = xlsx.utils.sheet_to_json(worksheet);
 
-    // 2. Validate the entire payload using Zod (Schema from Step 2)
     const validatedData = BulkImportPayloadSchema.safeParse(rawData);
     if (!validatedData.success) {
       const firstError = validatedData.error.issues[0];
-      const rowIndex = String(firstError.path[0]); 
-      const field = String(firstError.path[1]);
-      // Offset by 2 to account for 0-index array and the Excel header row
-     throw new Error(`Row ${Number(rowIndex) + 2}: ${field} - ${firstError.message}`);
+      const rowIndex = Number(firstError.path[0] ?? 0);
+      const field = String(firstError.path[1] ?? '');
+      throw new Error(`Row ${rowIndex + 2}: ${field} - ${firstError.message}`);
     }
 
     const payloads = [];
+    const normalize = (str: any) => String(str || '').trim().toLowerCase();
 
-    // 3. Map subjects and format QTI metadata
     for (const [index, row] of validatedData.data.entries()) {
       const subjectName = row['Subject Name'].trim();
-      const subject = availableSubjects.find(s => s.name.toLowerCase() === subjectName.toLowerCase());
+      const subject = availableSubjects.find(
+        (s) => s.name.toLowerCase() === subjectName.toLowerCase()
+      );
 
       if (!subject) {
-        throw new Error(`Row ${index + 2}: Subject '${subjectName}' not found in the database. Please ensure exact spelling.`);
+        throw new Error(
+          `Row ${index + 2}: Subject '${subjectName}' not found in the database. Please ensure exact spelling.`
+        );
       }
 
       const type = row['Type'];
-      const content = row['Content'];
-      const difficulty = row['Difficulty'];
-      const tags = row['Tags'] ? row['Tags'].split(',').map(t => t.trim()) : [];
-      
-      // Robust string normalization to prevent MCQ matching failures
-      const normalize = (str: any) => String(str || '').trim().toLowerCase();
       const normalizedCorrect = normalize(row['Correct Answer']);
 
-      // Explicitly typed array to resolve the TS 'any[]' error
       let options: { id: string; text: string; isCorrect: boolean }[] = [];
-      
       if (type === 'mcq') {
         options = [
-          { id: 'A', text: row['Option A'] || '', isCorrect: normalizedCorrect === normalize(row['Option A']) },
-          { id: 'B', text: row['Option B'] || '', isCorrect: normalizedCorrect === normalize(row['Option B']) },
-          { id: 'C', text: row['Option C'] || '', isCorrect: normalizedCorrect === normalize(row['Option C']) },
-          { id: 'D', text: row['Option D'] || '', isCorrect: normalizedCorrect === normalize(row['Option D']) },
-        ].filter(o => o.text !== '');
+          {
+            id: 'A',
+            text: row['Option A'] || '',
+            isCorrect: normalizedCorrect === normalize(row['Option A']),
+          },
+          {
+            id: 'B',
+            text: row['Option B'] || '',
+            isCorrect: normalizedCorrect === normalize(row['Option B']),
+          },
+          {
+            id: 'C',
+            text: row['Option C'] || '',
+            isCorrect: normalizedCorrect === normalize(row['Option C']),
+          },
+          {
+            id: 'D',
+            text: row['Option D'] || '',
+            isCorrect: normalizedCorrect === normalize(row['Option D']),
+          },
+        ].filter((o) => o.text !== '');
 
-        if (!options.some(o => o.isCorrect)) {
-          throw new Error(`Row ${index + 2}: 'Correct Answer' must exactly match the text of one of the provided options.`);
+        if (!options.some((o) => o.isCorrect)) {
+          throw new Error(
+            `Row ${index + 2}: 'Correct Answer' must exactly match the text of one of the provided options.`
+          );
         }
       }
 
-      const qtiMetadata = {
-        content,
+      const qtiMetadata: any = {
+        difficulty: ['easy', 'medium', 'hard'].includes(row['Difficulty'].toLowerCase())
+          ? row['Difficulty'].toLowerCase()
+          : 'medium',
+        content: row['Content'],
+        explanation: row['Explanation'] || '',
+        timeLimitSeconds: row['Time Limit (s)'] ?? 60,
+        tags: row['Tags']
+          ? row['Tags']
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : [],
         options: type === 'mcq' ? options : undefined,
-        correctAnswer: type === 'true_false' ? (normalizedCorrect === 'true') : undefined,
-        acceptableAnswers: type === 'short_answer' ? [row['Correct Answer'].trim()] : undefined,
-        difficulty,
-        tags
+        correctAnswer: type === 'true_false' ? normalizedCorrect === 'true' : undefined,
+        acceptableAnswers:
+          type === 'short_answer' ? [row['Correct Answer'].trim()] : undefined,
       };
 
       payloads.push({
@@ -195,11 +221,10 @@ export class QuestionService {
         author_id: authorId,
         type,
         status: 'draft',
-        qti_metadata: qtiMetadata
+        qti_metadata: qtiMetadata,
       });
     }
 
-    // 4. Send to chunked repository method
     return await this.questionRepository.createQuestionsBatch(payloads);
   }
 
@@ -209,32 +234,50 @@ export class QuestionService {
   async generateExportFile(): Promise<Buffer> {
     const questions = await this.questionRepository.exportQuestions();
 
-    // Flatten nested DB relations and JSONB data for Excel
-    const exportData = questions.map((q: any) => {
-      const meta = typeof q.qti_metadata === 'string' ? JSON.parse(q.qti_metadata) : (q.qti_metadata || {});
+    const exportData = (questions || []).map((q: any) => {
+      const meta =
+        typeof q.qti_metadata === 'string'
+          ? JSON.parse(q.qti_metadata)
+          : q.qti_metadata || {};
+      const subjectObj = Array.isArray(q.subjects) ? q.subjects[0] : q.subjects;
+      const userObj = Array.isArray(q.users) ? q.users[0] : q.users;
+      const options = Array.isArray(meta.options) ? meta.options : [];
+
+      const correctAnswer =
+        q.type === 'mcq'
+          ? options.find((o: any) => o.isCorrect)?.text || ''
+          : q.type === 'true_false'
+            ? String(meta.correctAnswer ?? '')
+            : Array.isArray(meta.acceptableAnswers)
+              ? meta.acceptableAnswers.join(', ')
+              : '';
+
       return {
-        'ID': q.id,
-        'Subject Name': q.subjects?.name || 'Unknown',
-        'Type': q.type,
-        'Difficulty': q.difficulty,
-        'Status': q.status,
-        'Content': meta.content || '',
-        'Correct Answer': q.type === 'mcq' ? meta.options?.find((o: any) => o.isCorrect)?.text 
-                        : q.type === 'true_false' ? meta.correctAnswer 
-                        : meta.acceptableAnswers?.join(', '),
-        'Tags': meta.tags?.join(', ') || '',
-        'Author': q.users?.full_name || 'Unknown',
-        'Created At': new Date(q.created_at).toLocaleDateString('en-US'),
+        ID: q.id,
+        'Subject Name': subjectObj?.name || 'Unknown',
+        Type: q.type,
+        Difficulty: meta.difficulty || q.difficulty || 'medium',
+        Status: q.status,
+        Content: meta.content || '',
+        'Option A': options[0]?.text || '',
+        'Option B': options[1]?.text || '',
+        'Option C': options[2]?.text || '',
+        'Option D': options[3]?.text || '',
+        'Correct Answer': correctAnswer,
+        Explanation: meta.explanation || '',
+        'Time Limit (s)': meta.timeLimitSeconds ?? 60,
+        Tags: Array.isArray(meta.tags) ? meta.tags.join(', ') : '',
+        Author: userObj?.full_name || 'Unknown',
+        'Created At': q.created_at,
       };
     });
 
     const worksheet = xlsx.utils.json_to_sheet(exportData);
     const workbook = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(workbook, worksheet, 'Questions');
-    
+
     return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
   }
-
   
 }
 

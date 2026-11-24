@@ -52,8 +52,12 @@ export function BulkImportModal() {
         <DialogHeader>
           <DialogTitle>Bulk Import Questions</DialogTitle>
           <DialogDescription>
-            Upload your `.xlsx` or `.csv` file. Ensure the headers exactly match: 
-            <strong> Subject Name, Type, Difficulty, Content, Option A-D, Correct Answer, </strong> and <strong>Tags</strong>.
+            Upload your <code>.xlsx</code> or <code>.csv</code> file. Required headers:{' '}
+            <strong>
+              Subject Name, Type, Difficulty, Content, Option A-D, Correct Answer
+            </strong>
+            . Optional headers:{' '}
+            <strong>Explanation, Time Limit (s), Tags</strong>.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleUpload} className="space-y-4">

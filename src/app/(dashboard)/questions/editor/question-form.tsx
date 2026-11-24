@@ -3,14 +3,26 @@
 import { useState, useTransition } from 'react';
 import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { QuestionSubmissionSchema, type QuestionSubmissionInput } from '@/core/schemas/question.schema';
-import { createQuestionAction, editQuestionAction } from '@/app/(dashboard)/questions/actions';
+import {
+  QuestionSubmissionSchema,
+  type QuestionSubmissionInput,
+} from '@/core/schemas/question.schema';
+import {
+  createQuestionAction,
+  editQuestionAction,
+} from '@/app/(dashboard)/questions/actions';
 import { RichTextEditor } from '@/components/editor/rich-text-editor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
 
-// Flat interface with acceptableAnswers as an object array for useFieldArray
 interface QuestionFormValues {
   type: 'mcq' | 'true_false' | 'short_answer';
   subjectId: string;
@@ -18,6 +30,8 @@ interface QuestionFormValues {
   subTopicId?: string;
   difficulty: 'easy' | 'medium' | 'hard';
   tags: string[];
+  timeLimitSeconds: number;
+  explanation: string;
   content: string;
   options: { id: string; text: string; isCorrect: boolean }[];
   correctAnswer?: boolean;
@@ -31,37 +45,67 @@ interface QuestionFormProps {
   existingId?: string | null;
 }
 
-export function QuestionForm({ subjects, initialData, existingId }: QuestionFormProps) {
+const DEFAULT_VALUES: QuestionFormValues = {
+  type: 'mcq',
+  subjectId: '',
+  difficulty: 'medium',
+  tags: [],
+  timeLimitSeconds: 60,
+  explanation: '',
+  content: '',
+  options: [
+    { id: 'A', text: '', isCorrect: true },
+    { id: 'B', text: '', isCorrect: false },
+  ],
+  acceptableAnswers: [{ value: '' }],
+  correctAnswer: true,
+};
+
+export function QuestionForm({
+  subjects,
+  initialData,
+  existingId,
+}: QuestionFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [editorResetKey, setEditorResetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
 
   const form = useForm<QuestionFormValues>({
     resolver: zodResolver(QuestionSubmissionSchema) as any,
-    // Inject initialData for editing, or fall back to defaults for a new question
-    defaultValues: initialData || {
-      type: 'mcq',
-      subjectId: '',
-      difficulty: 'medium',
-      tags: [],
-      content: '',
-      options: [
-        { id: 'A', text: '', isCorrect: true },
-        { id: 'B', text: '', isCorrect: false },
-      ],
-      acceptableAnswers: [{ value: '' }],
-      correctAnswer: true,
-    },
+    defaultValues: initialData
+      ? {
+          ...DEFAULT_VALUES,
+          ...initialData,
+          timeLimitSeconds: initialData.timeLimitSeconds ?? 60,
+          explanation: initialData.explanation || '',
+          acceptableAnswers:
+            Array.isArray(initialData.acceptableAnswers) &&
+            initialData.acceptableAnswers.length > 0
+              ? initialData.acceptableAnswers.map((a: any) =>
+                  typeof a === 'string' ? { value: a } : a
+                )
+              : [{ value: '' }],
+        }
+      : DEFAULT_VALUES,
   });
 
   const selectedType = useWatch({ control: form.control, name: 'type' });
 
-  const { fields: mcqFields, append: appendMcq, remove: removeMcq } = useFieldArray({
+  const {
+    fields: mcqFields,
+    append: appendMcq,
+    remove: removeMcq,
+  } = useFieldArray({
     control: form.control,
     name: 'options',
   });
 
-  const { fields: saFields, append: appendSa, remove: removeSa } = useFieldArray({
+  const {
+    fields: saFields,
+    append: appendSa,
+    remove: removeSa,
+  } = useFieldArray({
     control: form.control,
     name: 'acceptableAnswers',
   });
@@ -71,23 +115,28 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
     setSuccessMsg(null);
 
     startTransition(async () => {
-      // Map the object array back to a simple string array for the backend schema
       const formattedData = {
         ...data,
+        timeLimitSeconds: Number(data.timeLimitSeconds) || 60,
+        explanation: data.explanation || '',
         acceptableAnswers: data.acceptableAnswers?.map((a) => a.value) || [],
       };
 
-      // Route to the correct server action based on whether we are editing
-      const result = existingId 
-        ? await editQuestionAction(existingId, formattedData as QuestionSubmissionInput)
+      const result = existingId
+        ? await editQuestionAction(
+            existingId,
+            formattedData as QuestionSubmissionInput
+          )
         : await createQuestionAction(formattedData as QuestionSubmissionInput);
 
       if (!result.success) {
         setError(result.error);
       } else {
         setSuccessMsg(result.message || 'Question successfully saved.');
-        // Only reset the form if it's a completely new question
-        if (!existingId) form.reset(); 
+        if (!existingId) {
+          form.reset(DEFAULT_VALUES);
+          setEditorResetKey((prev) => prev + 1);
+        }
       }
     });
   };
@@ -96,11 +145,19 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
     <div className="rounded-xl border bg-white p-8 shadow-sm">
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
-          {error && <div className="rounded-md bg-red-50 p-4 text-sm text-red-600">{error}</div>}
-          {successMsg && <div className="rounded-md bg-green-50 p-4 text-sm text-green-600">{successMsg}</div>}
+          {error && (
+            <div className="rounded-md bg-red-50 p-4 text-sm text-red-600">
+              {error}
+            </div>
+          )}
+          {successMsg && (
+            <div className="rounded-md bg-green-50 p-4 text-sm text-green-600">
+              {successMsg}
+            </div>
+          )}
 
-          {/* Global Taxonomy & Metadata */}
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {/* 1. Global Taxonomy, Difficulty, Type & Time Limit */}
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             <FormField
               control={form.control}
               name="subjectId"
@@ -113,9 +170,13 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
                       disabled={isPending}
                       {...field}
                     >
-                      <option value="" disabled>Select a subject...</option>
+                      <option value="" disabled>
+                        Select a subject...
+                      </option>
                       {subjects.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
                       ))}
                     </select>
                   </FormControl>
@@ -159,8 +220,15 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
                       {...field}
                       onChange={(e) => {
                         field.onChange(e);
-                        if (e.target.value === 'mcq') form.setValue('options', [{ id: 'A', text: '', isCorrect: true }, { id: 'B', text: '', isCorrect: false }]);
-                        if (e.target.value === 'short_answer') form.setValue('acceptableAnswers', [{ value: '' }]); 
+                        if (e.target.value === 'mcq') {
+                          form.setValue('options', [
+                            { id: 'A', text: '', isCorrect: true },
+                            { id: 'B', text: '', isCorrect: false },
+                          ]);
+                        }
+                        if (e.target.value === 'short_answer') {
+                          form.setValue('acceptableAnswers', [{ value: '' }]);
+                        }
                       }}
                     >
                       <option value="mcq">Multiple Choice</option>
@@ -172,9 +240,32 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="timeLimitSeconds"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Time Limit (seconds)</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      min={5}
+                      max={3600}
+                      step={5}
+                      placeholder="60"
+                      disabled={isPending}
+                      {...field}
+                      onChange={(e) => field.onChange(Number(e.target.value))}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </div>
 
-          {/* Rich Text Editor */}
+          {/* 2. Rich Text Editor for Question Stem */}
           <FormField
             control={form.control}
             name="content"
@@ -182,18 +273,24 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
               <FormItem>
                 <FormLabel>Question Content (Text, Images, Equations)</FormLabel>
                 <FormControl>
-                  <RichTextEditor value={field.value} onChange={field.onChange} />
+                  <RichTextEditor
+                    key={`content-${existingId || 'new'}-${editorResetKey}`}
+                    value={field.value}
+                    onChange={field.onChange}
+                    placeholder="Type your question stem here..."
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
             )}
           />
 
-          {/* Dynamic Fields */}
+          {/* 3. Dynamic Answer Configuration */}
           <div className="rounded-lg border bg-gray-50 p-6">
-            <h4 className="mb-4 font-semibold text-gray-900">Answer Configuration</h4>
-            
-            {/* MCQ */}
+            <h4 className="mb-4 font-semibold text-gray-900">
+              Answer Configuration
+            </h4>
+
             {selectedType === 'mcq' && (
               <div className="space-y-4">
                 {mcqFields.map((field, index) => (
@@ -216,24 +313,45 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
                       render={({ field: inputField }) => (
                         <FormItem className="flex-1 space-y-0">
                           <FormControl>
-                            <Input placeholder={`Option ${index + 1}`} {...inputField} />
+                            <Input
+                              placeholder={`Option ${index + 1}`}
+                              {...inputField}
+                            />
                           </FormControl>
                         </FormItem>
                       )}
                     />
-                    <Button type="button" variant="outline" size="sm" onClick={() => removeMcq(index)}>Remove</Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => removeMcq(index)}
+                    >
+                      Remove
+                    </Button>
                   </div>
                 ))}
                 {form.formState.errors.options?.root && (
-                  <p className="text-sm font-medium text-red-500">{form.formState.errors.options.root.message}</p>
+                  <p className="text-sm font-medium text-red-500">
+                    {form.formState.errors.options.root.message}
+                  </p>
                 )}
-                <Button type="button" variant="outline" onClick={() => appendMcq({ id: crypto.randomUUID(), text: '', isCorrect: false })}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    appendMcq({
+                      id: crypto.randomUUID(),
+                      text: '',
+                      isCorrect: false,
+                    })
+                  }
+                >
                   + Add Option
                 </Button>
               </div>
             )}
 
-            {/* TRUE/FALSE */}
             {selectedType === 'true_false' && (
               <FormField
                 control={form.control}
@@ -243,10 +361,16 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
                     <FormControl>
                       <select
                         className="flex h-10 w-full max-w-xs rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-                        onChange={(e) => field.onChange(e.target.value === 'true')}
-                        value={field.value !== undefined ? String(field.value) : ""}
+                        onChange={(e) =>
+                          field.onChange(e.target.value === 'true')
+                        }
+                        value={
+                          field.value !== undefined ? String(field.value) : ''
+                        }
                       >
-                        <option value="" disabled>Select correct answer...</option>
+                        <option value="" disabled>
+                          Select correct answer...
+                        </option>
                         <option value="true">True</option>
                         <option value="false">False</option>
                       </select>
@@ -257,34 +381,78 @@ export function QuestionForm({ subjects, initialData, existingId }: QuestionForm
               />
             )}
 
-            {/* SHORT ANSWER */}
             {selectedType === 'short_answer' && (
               <div className="space-y-4">
                 {saFields.map((field, index) => (
                   <div key={field.id} className="flex items-center space-x-4">
                     <FormField
                       control={form.control}
-                      name={`acceptableAnswers.${index}.value`} 
+                      name={`acceptableAnswers.${index}.value`}
                       render={({ field: inputField }) => (
                         <FormItem className="flex-1 space-y-0">
                           <FormControl>
-                            <Input placeholder="Enter an acceptable text answer..." {...inputField} />
+                            <Input
+                              placeholder="Enter an acceptable text answer..."
+                              {...inputField}
+                            />
                           </FormControl>
                         </FormItem>
                       )}
                     />
-                    <Button type="button" variant="outline" size="sm" onClick={() => removeSa(index)}>Remove</Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => removeSa(index)}
+                    >
+                      Remove
+                    </Button>
                   </div>
                 ))}
-                <Button type="button" variant="outline" onClick={() => appendSa({ value: '' })}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => appendSa({ value: '' })}
+                >
                   + Add Acceptable Answer
                 </Button>
               </div>
             )}
           </div>
 
-          <Button type="submit" size="lg" className="w-full md:w-auto" disabled={isPending}>
-            {isPending ? 'Saving to Database...' : existingId ? 'Update Question' : 'Save Draft Question'}
+          {/* 4. Answer Explanation (Rich Text) */}
+          <FormField
+            control={form.control}
+            name="explanation"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  Answer Explanation / Solution Rationale (Optional)
+                </FormLabel>
+                <FormControl>
+                  <RichTextEditor
+                    key={`explanation-${existingId || 'new'}-${editorResetKey}`}
+                    value={field.value}
+                    onChange={field.onChange}
+                    placeholder="Explain why the correct answer is right, include worked steps, formulas, or diagrams..."
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full md:w-auto"
+            disabled={isPending}
+          >
+            {isPending
+              ? 'Saving to Database...'
+              : existingId
+                ? 'Save Updated Question'
+                : 'Save Draft Question'}
           </Button>
         </form>
       </Form>
