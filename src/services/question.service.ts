@@ -61,8 +61,9 @@ export class QuestionService {
   }
 
 
-  async getDashboardQuestions() {
-    return await this.questionRepository.getQuestionsForTable();
+  
+  async getDashboardQuestions(allowedSubjectIds?: string[]) {
+    return await this.questionRepository.getQuestionsForTable(allowedSubjectIds);
   }
 
   async deleteQuestion(id: string) {

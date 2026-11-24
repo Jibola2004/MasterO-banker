@@ -8,7 +8,7 @@ interface DynamicSuspenseProps {
 export function DynamicSuspense({
   children,
   fallback = (
-    <div className="flex min-h-[200px] w-full items-center justify-center p-6 text-sm text-gray-500">
+    <div className="flex min-h-50 w-full items-center justify-center p-6 text-sm text-gray-500">
       Loading workspace...
     </div>
   ),

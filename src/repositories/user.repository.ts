@@ -141,4 +141,49 @@ export class UserRepository {
 
     return { subjectName, hodEmails };
   }
+
+
+
+/**
+   * Retrieves all subjects assigned to a specific user (Teacher or HOD).
+   */
+  async getUserAssignedSubjects(userId: string): Promise<{ id: string; name: string }[]> {
+    const { data, error } = await this.supabase
+      .from('user_subjects')
+      .select(`
+        subjects (
+          id,
+          name
+        )
+      `)
+      .eq('user_id', userId);
+
+    if (error) {
+      console.error('[UserRepository.getUserAssignedSubjects] Error:', error.message);
+      throw new Error('Failed to retrieve user assigned subjects.');
+    }
+
+    if (!data) return [];
+
+    return data
+      .map((row: any) => (Array.isArray(row.subjects) ? row.subjects[0] : row.subjects))
+      .filter((sub: any) => sub && sub.id && sub.name);
+  }
+
+
+
+
+
+
+
+
+
+
+
+
+
 }
+
+/**
+   * Retrieves all subjects assigned to a specific user (Teacher or HOD).
+   */

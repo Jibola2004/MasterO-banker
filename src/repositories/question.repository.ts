@@ -60,9 +60,13 @@ export class QuestionRepository {
     return urlData.publicUrl;
   }
 
+  async getQuestionsForTable(allowedSubjectIds?: string[]) {
+    // If a Teacher has zero assigned subjects, return an empty list immediately
+    if (allowedSubjectIds !== undefined && allowedSubjectIds.length === 0) {
+      return [];
+    }
 
-  async getQuestionsForTable() {
-    const { data, error } = await this.supabase
+    let query = this.supabase
       .from('questions')
       .select(`
         id,
@@ -71,27 +75,39 @@ export class QuestionRepository {
         status,
         is_flagged,
         created_at,
+        subject_id,
         subjects ( name ),
         users ( full_name )
       `)
       .order('created_at', { ascending: false });
+
+    if (allowedSubjectIds !== undefined) {
+      query = query.in('subject_id', allowedSubjectIds);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       console.error('[QuestionRepository.getQuestionsForTable] Error:', error.message);
       throw new Error('Failed to retrieve questions for the data table.');
     }
 
-    // Map the nested Supabase joins into a flat structure for TanStack Table
-    return data.map((q: any) => ({
-      id: q.id,
-      type: q.type,
-      difficulty: q.difficulty,
-      status: q.status,
-      isFlagged: q.is_flagged,
-      createdAt: q.created_at,
-      subjectName: q.subjects?.name || 'Unknown Subject',
-      authorName: q.users?.full_name || 'Unknown Author',
-    }));
+    return data.map((q: any) => {
+      const subjectObj = Array.isArray(q.subjects) ? q.subjects[0] : q.subjects;
+      const userObj = Array.isArray(q.users) ? q.users[0] : q.users;
+
+      return {
+        id: q.id,
+        type: q.type,
+        difficulty: q.difficulty,
+        status: q.status,
+        isFlagged: q.is_flagged,
+        createdAt: q.created_at,
+        subjectId: q.subject_id,
+        subjectName: subjectObj?.name || 'Unknown Subject',
+        authorName: userObj?.full_name || 'Unknown Author',
+      };
+    });
   }
 
 /**

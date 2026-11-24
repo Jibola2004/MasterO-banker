@@ -466,6 +466,11 @@ export default function HomePage() {
                     Question Repository
                   </Link>
                 </li>
+                 <li>
+                  <Link href="/register" className="hover:text-white transition-colors">
+                    Educator Registeration
+                  </Link>
+                </li>
               </ul>
             </div>
           </div>

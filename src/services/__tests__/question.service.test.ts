@@ -17,6 +17,7 @@ describe('QuestionService Unit Tests', () => {
       updateQuestion: jest.fn(),
       createQuestionsBatch: jest.fn(), 
       exportQuestions: jest.fn(),
+      getQuestionsForTable: jest.fn()
       
     };
     
@@ -374,6 +375,61 @@ describe('getQuestionById', () => {
         expect(mockRepository.exportQuestions).toHaveBeenCalledTimes(1);
         expect(Buffer.isBuffer(buffer)).toBe(true);
       });
+    });
+  });
+
+  describe('getDashboardQuestions', () => {
+    it('fetches all questions when no subject restriction is passed (Admin/Superuser/HOD)', async () => {
+      const mockRows = [
+        { id: 'q-1', subjectName: 'Mathematics' },
+        { id: 'q-2', subjectName: 'Physics' },
+      ];
+      mockRepository.getQuestionsForTable.mockResolvedValue(mockRows);
+
+      const result = await service.getDashboardQuestions();
+
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledTimes(1);
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledWith(undefined);
+      expect(result).toEqual(mockRows);
+    });
+
+    it('passes assigned subject IDs to enforce Teacher subject isolation', async () => {
+      const assignedSubjects = ['sub-math-123', 'sub-chem-456'];
+      const filteredRows = [{ id: 'q-1', subjectName: 'Mathematics' }];
+      mockRepository.getQuestionsForTable.mockResolvedValue(filteredRows);
+
+      const result = await service.getDashboardQuestions(assignedSubjects);
+
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledTimes(1);
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledWith(assignedSubjects);
+      expect(result).toEqual(filteredRows);
+    });
+  });
+  describe('getDashboardQuestions', () => {
+    it('fetches all questions when no subject restriction is passed (Admin/Superuser/HOD)', async () => {
+      const mockRows = [
+        { id: 'q-1', subjectName: 'Mathematics' },
+        { id: 'q-2', subjectName: 'Physics' },
+      ];
+      mockRepository.getQuestionsForTable.mockResolvedValue(mockRows);
+
+      const result = await service.getDashboardQuestions();
+
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledTimes(1);
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledWith(undefined);
+      expect(result).toEqual(mockRows);
+    });
+
+    it('passes assigned subject IDs to enforce Teacher subject isolation', async () => {
+      const assignedSubjects = ['sub-math-123', 'sub-chem-456'];
+      const filteredRows = [{ id: 'q-1', subjectName: 'Mathematics' }];
+      mockRepository.getQuestionsForTable.mockResolvedValue(filteredRows);
+
+      const result = await service.getDashboardQuestions(assignedSubjects);
+
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledTimes(1);
+      expect(mockRepository.getQuestionsForTable).toHaveBeenCalledWith(assignedSubjects);
+      expect(result).toEqual(filteredRows);
     });
   });
 });
