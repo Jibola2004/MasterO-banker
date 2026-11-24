@@ -60,29 +60,30 @@ export class QuestionRepository {
     return urlData.publicUrl;
   }
 
-  async getQuestionsForTable(allowedSubjectIds?: string[]) {
-    // If a Teacher has zero assigned subjects, return an empty list immediately
-    if (allowedSubjectIds !== undefined && allowedSubjectIds.length === 0) {
-      return [];
-    }
-
+  /**
+   * Fetches questions with relational taxonomy, author details, and extracted QTI fields for the datagrid.
+   */
+  async getQuestionsForTable(assignedSubjectIds?: string[]) {
     let query = this.supabase
       .from('questions')
       .select(`
         id,
+        subject_id,
         type,
         difficulty,
         status,
         is_flagged,
+        qti_metadata,
         created_at,
-        subject_id,
         subjects ( name ),
+        topics ( name ),
+        sub_topics ( name ),
         users ( full_name )
       `)
       .order('created_at', { ascending: false });
 
-    if (allowedSubjectIds !== undefined) {
-      query = query.in('subject_id', allowedSubjectIds);
+    if (assignedSubjectIds && assignedSubjectIds.length > 0) {
+      query = query.in('subject_id', assignedSubjectIds);
     }
 
     const { data, error } = await query;
@@ -92,19 +93,52 @@ export class QuestionRepository {
       throw new Error('Failed to retrieve questions for the data table.');
     }
 
-    return data.map((q: any) => {
+    const stripHtml = (html: string) =>
+      String(html || '')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    return (data || []).map((q: any) => {
+      const meta =
+        typeof q.qti_metadata === 'string'
+          ? JSON.parse(q.qti_metadata)
+          : q.qti_metadata || {};
+
       const subjectObj = Array.isArray(q.subjects) ? q.subjects[0] : q.subjects;
+      const topicObj = Array.isArray(q.topics) ? q.topics[0] : q.topics;
+      const subTopicObj = Array.isArray(q.sub_topics) ? q.sub_topics[0] : q.sub_topics;
       const userObj = Array.isArray(q.users) ? q.users[0] : q.users;
+
+      // Derive clean human-readable correct answer across question types
+      let answer = '—';
+      if (q.type === 'mcq' && Array.isArray(meta.options)) {
+        const correctOpts = meta.options
+          .filter((o: any) => o.isCorrect)
+          .map((o: any) => stripHtml(o.text));
+        answer = correctOpts.length > 0 ? correctOpts.join(', ') : '—';
+      } else if (q.type === 'true_false') {
+        answer = meta.correctAnswer === true ? 'True' : meta.correctAnswer === false ? 'False' : '—';
+      } else if (q.type === 'short_answer' && Array.isArray(meta.acceptableAnswers)) {
+        answer = meta.acceptableAnswers.filter(Boolean).join(', ') || '—';
+      }
 
       return {
         id: q.id,
+        subjectId: q.subject_id,
         type: q.type,
-        difficulty: q.difficulty,
+        difficulty: meta.difficulty || q.difficulty || 'medium',
         status: q.status,
         isFlagged: q.is_flagged,
         createdAt: q.created_at,
-        subjectId: q.subject_id,
         subjectName: subjectObj?.name || 'Unknown Subject',
+        topicName: topicObj?.name || '—',
+        subTopicName: subTopicObj?.name || '—',
+        tags: Array.isArray(meta.tags) ? meta.tags : [],
+        contentPreview: stripHtml(meta.content) || '—',
+        answer,
+        explanationPreview: stripHtml(meta.explanation) || '—',
+        durationSeconds: meta.timeLimitSeconds ?? 60,
         authorName: userObj?.full_name || 'Unknown Author',
       };
     });
@@ -218,6 +252,41 @@ export class QuestionRepository {
     }
 
     return data;
+  }
+
+
+  /**
+   * Toggles the is_flagged state of a question for quality review.
+   */
+  async toggleQuestionFlag(id: string, isFlagged: boolean) {
+    const { error } = await this.supabase
+      .from('questions')
+      .update({ is_flagged: isFlagged, updated_at: new Date().toISOString() })
+      .eq('id', id);
+
+    if (error) {
+      console.error('[QuestionRepository.toggleQuestionFlag] Error:', error.message);
+      throw new Error('Failed to update question flag status.');
+    }
+  }
+
+  /**
+   * Records a governance event in the audit_logs table.
+   */
+  async logAuditEvent(payload: {
+    question_id: string;
+    actor_id: string;
+    action: string;
+    notes?: string;
+  }) {
+    const { error } = await this.supabase
+      .from('audit_logs')
+      .insert([payload]);
+
+    if (error) {
+      // Log non-fatally if audit_logs RLS or table isn't initialized yet
+      console.warn('[QuestionRepository.logAuditEvent] Warning:', error.message);
+    }
   }
 
 }

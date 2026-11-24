@@ -174,3 +174,80 @@ export async function bulkExportQuestionsAction(): Promise<ActionResponse<string
     return { success: false, error: error.message || 'Bulk export failed.' };
   }
 }
+
+
+import { UserRepository } from '@/repositories/user.repository';
+
+export async function reviewQuestionAction(
+  id: string,
+  decision: 'approved' | 'rejected',
+  notes?: string
+): Promise<ActionResponse> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const userRepository = new UserRepository(supabase);
+    const [role, assignedSubjects] = await Promise.all([
+      userRepository.getUserRole(user.id),
+      userRepository.getUserAssignedSubjects(user.id),
+    ]);
+
+    const questionRepository = new QuestionRepository(supabase);
+    const questionService = new QuestionService(questionRepository);
+
+    await questionService.reviewQuestion(
+      id,
+      decision,
+      {
+        id: user.id,
+        role,
+        assignedSubjectIds: assignedSubjects.map((s) => s.id),
+      },
+      notes
+    );
+
+    revalidatePath('/questions');
+    revalidatePath('/hod');
+    revalidatePath('/admin');
+    return {
+      success: true,
+      message: `Question ${decision === 'approved' ? 'approved' : 'rejected'} successfully.`,
+    };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Review action failed.' };
+  }
+}
+
+export async function toggleFlagQuestionAction(
+  id: string,
+  isFlagged: boolean,
+  notes?: string
+): Promise<ActionResponse> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const questionRepository = new QuestionRepository(supabase);
+    const questionService = new QuestionService(questionRepository);
+
+    await questionService.toggleFlag(id, isFlagged, user.id, notes);
+
+    revalidatePath('/questions');
+    revalidatePath('/hod');
+    return {
+      success: true,
+      message: isFlagged ? 'Question flagged for review.' : 'Question flag cleared.',
+    };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Failed to update flag.' };
+  }
+}

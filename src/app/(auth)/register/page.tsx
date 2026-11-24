@@ -3,19 +3,28 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { TaxonomyRepository } from '@/repositories/taxonomy.repository';
 import { TaxonomyService } from '@/services/taxonomy.service';
 import { RegisterForm } from './register-form';
+import { DynamicSuspense } from '@/components/shared/dynamic-suspense';
 
-export default async function RegisterPage() {
+async function RegisterContent() {
   await connection();
-
   const supabase = await createServerSupabaseClient();
   const taxonomyRepository = new TaxonomyRepository(supabase);
   const taxonomyService = new TaxonomyService(taxonomyRepository);
-
   const subjects = await taxonomyService.getAllSubjects();
 
+  return <RegisterForm subjects={subjects || []} />;
+}
+
+export default function RegisterPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
-      <RegisterForm subjects={subjects || []} />
-    </div>
+    <DynamicSuspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-gray-50 text-sm text-gray-500">
+          Loading registration form...
+        </div>
+      }
+    >
+      <RegisterContent />
+    </DynamicSuspense>
   );
 }

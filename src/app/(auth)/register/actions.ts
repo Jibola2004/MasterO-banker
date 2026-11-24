@@ -98,3 +98,72 @@ export async function verifyOtpAction(formData: VerifyOtpInput): Promise<ActionR
 
   redirect(redirectPath);
 }
+
+
+
+
+
+export async function registerEducatorAction(
+  input: RegisterInput
+): Promise<ActionResponse> {
+  const validated = RegisterSchema.safeParse(input);
+  if (!validated.success) {
+    return { success: false, error: validated.error.issues[0].message };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { fullName, email, password, requestedSubjectId } = validated.data;
+
+    // 1. Create Supabase Auth account
+    const { data: authData, error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: fullName },
+      },
+    });
+
+    if (signUpError || !authData.user) {
+      return {
+        success: false,
+        error: signUpError?.message || 'Unable to register account.',
+      };
+    }
+
+    // 2. Upsert public.users profile with requested_subject_id
+    const { error: profileError } = await supabase.from('users').upsert({
+      id: authData.user.id,
+      full_name: fullName,
+      email,
+      status: 'active',
+      requested_subject_id: requestedSubjectId,
+    });
+
+    if (profileError) {
+      return { success: false, error: 'Account created, but profile initialization failed.' };
+    }
+
+    // 3. Assign the 'Unassigned' role so the HOD sees them in Pending Approvals
+    const { data: unassignedRole } = await supabase
+      .from('roles')
+      .select('id')
+      .eq('name', 'Unassigned')
+      .maybeSingle();
+
+    if (unassignedRole?.id) {
+      await supabase.from('user_roles').upsert({
+        user_id: authData.user.id,
+        role_id: unassignedRole.id,
+      });
+    }
+
+    return {
+      success: true,
+      message:
+        'Application submitted! Your Head of Department (HOD) will review and activate your Teacher access.',
+    };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Registration failed.' };
+  }
+}

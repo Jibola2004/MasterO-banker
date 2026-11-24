@@ -278,6 +278,65 @@ export class QuestionService {
 
     return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
   }
+
+
+
+
+  /**
+   * Allows HODs (for their assigned subjects), Admins, and Superusers to Approve or Reject a question,
+   * and writes an audit log entry.
+   */
+  async reviewQuestion(
+    id: string,
+    decision: 'approved' | 'rejected',
+    actor: { id: string; role: string | null; assignedSubjectIds: string[] },
+    notes?: string
+  ) {
+    const validId = QuestionIdSchema.safeParse(id);
+    if (!validId.success) throw new Error(validId.error.issues[0].message);
+
+    if (actor.role !== 'Superuser' && actor.role !== 'Admin' && actor.role !== 'HOD') {
+      throw new Error('Only HODs, Admins, or Superusers can approve or reject questions.');
+    }
+
+    const question = await this.questionRepository.getQuestionById(validId.data);
+
+    if (
+      actor.role === 'HOD' &&
+      !actor.assignedSubjectIds.includes(question.subject_id)
+    ) {
+      throw new Error('You can only review questions within your assigned department subjects.');
+    }
+
+    await this.questionRepository.updateQuestionStatus(validId.data, decision);
+    await this.questionRepository.logAuditEvent({
+      question_id: validId.data,
+      actor_id: actor.id,
+      action: decision,
+      notes: notes || `Question marked as ${decision} by ${actor.role}.`,
+    });
+  }
+
+  /**
+   * Flags or unflags a question for peer review and logs the action.
+   */
+  async toggleFlag(
+    id: string,
+    isFlagged: boolean,
+    actorId: string,
+    notes?: string
+  ) {
+    const validId = QuestionIdSchema.safeParse(id);
+    if (!validId.success) throw new Error(validId.error.issues[0].message);
+
+    await this.questionRepository.toggleQuestionFlag(validId.data, isFlagged);
+    await this.questionRepository.logAuditEvent({
+      question_id: validId.data,
+      actor_id: actorId,
+      action: isFlagged ? 'flagged' : 'unflagged',
+      notes: notes || (isFlagged ? 'Flagged for quality review.' : 'Flag cleared.'),
+    });
+  }
   
 }
 

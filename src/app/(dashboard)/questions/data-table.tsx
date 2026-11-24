@@ -34,12 +34,33 @@ interface DataTableProps<TData> {
   data: TData[];
 }
 
+const COLUMN_LABELS: Record<string, string> = {
+  subjectName: 'Subject',
+  topicName: 'Topic',
+  subTopicName: 'Subtopic',
+  contentPreview: 'Question Content',
+  type: 'Type',
+  answer: 'Answer',
+  explanationPreview: 'Explanation',
+  durationSeconds: 'Duration',
+  tags: 'Tags',
+  difficulty: 'Difficulty',
+  status: 'Status',
+  authorName: 'Author',
+  createdAt: 'Date Created',
+};
+
 export function DataTable<TData>({
   columns,
   data,
 }: DataTableProps<TData>) {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
+    topicName: false,
+    subTopicName: false,
+    explanationPreview: false,
+    tags: false,
+  });
 
   const table = useReactTable({
     data,
@@ -71,33 +92,29 @@ export function DataTable<TData>({
             onChange={(event) =>
               table.getColumn('subjectName')?.setFilterValue(event.target.value)
             }
-            className="h-8 w-37.5 lg:w-62.5"
+            className="h-8 w-[150px] lg:w-[250px]"
           />
-          {/* Advanced Faceted Filters will go here in the next step */}
         </div>
 
         <DropdownMenu>
           <DropdownMenuTrigger className="ml-auto inline-flex h-8 items-center justify-center rounded-md border border-gray-200 bg-white px-3 text-sm font-medium shadow-sm hover:bg-gray-100 hover:text-gray-900 focus:outline-none">
             Columns
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-37.5">
-          
+          <DropdownMenuContent align="end" className="w-48">
             {table
               .getAllColumns()
-              .filter((column) => typeof column.accessorFn !== 'undefined' && column.getCanHide())
+              .filter(
+                (column) =>
+                  typeof column.accessorFn !== 'undefined' && column.getCanHide()
+              )
               .map((column) => {
                 return (
                   <DropdownMenuCheckboxItem
                     key={column.id}
-                    className="capitalize"
                     checked={column.getIsVisible()}
                     onCheckedChange={(value) => column.toggleVisibility(!!value)}
                   >
-                    {/* Clean up the column names for the dropdown UI */}
-                    {column.id === 'subjectName' ? 'Subject' 
-                      : column.id === 'authorName' ? 'Author' 
-                      : column.id === 'createdAt' ? 'Date' 
-                      : column.id}
+                    {COLUMN_LABELS[column.id] || column.id}
                   </DropdownMenuCheckboxItem>
                 );
               })}
@@ -106,7 +123,7 @@ export function DataTable<TData>({
       </div>
 
       {/* Table */}
-      <div className="rounded-md border bg-white">
+      <div className="overflow-x-auto rounded-md border bg-white">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -156,7 +173,7 @@ export function DataTable<TData>({
           </TableBody>
         </Table>
       </div>
-      
+
       {/* Pagination Controls */}
       <div className="flex items-center justify-end space-x-2 py-4">
         <Button
