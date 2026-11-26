@@ -246,7 +246,9 @@ export const columns: ColumnDef<QuestionTableRow>[] = [
           : type === 'true_false'
             ? 'True/False'
             : type === 'short_answer'
-              ? 'Short Answer'
+              ? 'Short Answer':
+              type === 'theory'?
+              'Theory / Essay'
               : type;
       return <span className="font-medium">{formatted}</span>;
     },

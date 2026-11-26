@@ -1,10 +1,9 @@
 import { z } from 'zod';
 
-
-
 // 1. Base schema for shared taxonomic and metadata properties
 const BaseQuestionSchema = z.object({
   subjectId: z.string().uuid({ message: 'A valid subject is required.' }),
+  sectionId: z.string().uuid().optional(),
   topicId: z.string().uuid().optional(),
   subTopicId: z.string().uuid().optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
@@ -16,8 +15,6 @@ const BaseQuestionSchema = z.object({
     .max(3600, { message: 'Time limit cannot exceed 3600 seconds (1 hour).' })
     .default(60),
   explanation: z.string().optional().default(''),
-
-  // The TipTap rich text HTML (including image URLs and LaTeX)
   content: z.string().min(5, { message: 'Question content cannot be empty.' }),
 });
 
@@ -41,58 +38,102 @@ export const MCQSchema = BaseQuestionSchema.extend({
 // 3. True/False Specific Metadata
 export const TrueFalseSchema = BaseQuestionSchema.extend({
   type: z.literal('true_false'),
-  correctAnswer: z.boolean({ message: "Please select True or False." })
+  correctAnswer: z.boolean({ message: 'Please select True or False.' }),
 });
 
 // 4. Short Answer Specific Metadata
 export const ShortAnswerSchema = BaseQuestionSchema.extend({
   type: z.literal('short_answer'),
-  acceptableAnswers: z.array(z.string()).min(1, { message: "Provide at least one acceptable answer." }),
-  caseSensitive: z.boolean().default(false)
+  acceptableAnswers: z
+    .array(z.string())
+    .min(1, { message: 'Provide at least one acceptable answer.' }),
+  caseSensitive: z.boolean().default(false),
 });
 
-// 5. Discriminated Union for the Service Layer
+// 5. Theory / Essay Specific Metadata
+export const TheorySchema = BaseQuestionSchema.extend({
+  type: z.literal('theory'),
+  modelAnswer: z.string().optional().default(''),
+  wordLimit: z.preprocess(
+    (val) =>
+      val === '' || val === null || val === undefined ? undefined : Number(val),
+    z
+      .number()
+      .int({ message: 'Word limit must be a whole number.' })
+      .min(10, { message: 'Word limit must be at least 10 words.' })
+      .max(10000, { message: 'Word limit cannot exceed 10,000 words.' })
+      .optional()
+  ),
+  markingPoints: z
+    .array(
+      z.union([
+        z.string(),
+        z.object({ value: z.string() }).transform((obj) => obj.value),
+      ])
+    )
+    .optional()
+    .default([])
+    .transform((points) => points.map((p) => p.trim()).filter(Boolean)),
+});
+
 export const QuestionSubmissionSchema = z.discriminatedUnion('type', [
   MCQSchema,
   TrueFalseSchema,
-  ShortAnswerSchema
+  ShortAnswerSchema,
+  TheorySchema,
 ]);
 
-
-export const QuestionIdSchema = z.string().uuid({ message: "Invalid question ID." });
+export const QuestionIdSchema = z
+  .string()
+  .uuid({ message: 'Invalid question ID.' });
 
 export const QuestionStatusSchema = z.enum(
   ['draft', 'pending', 'approved', 'rejected'],
   { message: 'Invalid status.' }
-)
-
+);
 
 // --- Bulk Import Schemas ---
 
 export const BulkImportRowSchema = z.object({
-  'Subject Name': z.coerce.string().min(1, { message: 'Subject Name is required.' }),
-  'Type': z.enum(['mcq', 'true_false', 'short_answer'], {
-    message: "Type must be 'mcq', 'true_false', or 'short_answer'.",
+  'Subject Name': z.coerce
+    .string()
+    .min(1, { message: 'Subject Name is required.' }),
+  Type: z.enum(['mcq', 'true_false', 'short_answer', 'theory'], {
+    message: "Type must be 'mcq', 'true_false', 'short_answer', or 'theory'.",
   }),
-  'Difficulty': z.coerce.string().default('medium'),
-  'Content': z.coerce.string().min(1, { message: 'Question content cannot be empty.' }),
+  Difficulty: z.coerce.string().default('medium'),
+  Content: z.coerce
+    .string()
+    .min(1, { message: 'Question content cannot be empty.' }),
   'Option A': z.coerce.string().optional(),
   'Option B': z.coerce.string().optional(),
   'Option C': z.coerce.string().optional(),
   'Option D': z.coerce.string().optional(),
-  'Correct Answer': z.coerce.string().min(1, { message: 'Correct Answer is required.' }),
-  'Explanation': z.coerce.string().optional().default(''),
-  'Time Limit (s)': z.coerce.number().int().min(5).max(3600).optional().default(60),
-  'Tags': z.coerce.string().optional(),
+  'Correct Answer': z.coerce.string().optional().default(''),
+  'Model Answer': z.coerce.string().optional().default(''),
+  'Marking Points': z.coerce.string().optional(),
+  'Word Limit': z.preprocess(
+    (val) =>
+      val === '' || val === null || val === undefined ? undefined : Number(val),
+    z.number().int().min(10).max(10000).optional()
+  ),
+  Explanation: z.coerce.string().optional().default(''),
+  'Time Limit (s)': z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(3600)
+    .optional()
+    .default(60),
+  Tags: z.coerce.string().optional(),
 });
 
-export const BulkImportPayloadSchema = z.array(BulkImportRowSchema).min(1, { 
-  message: "The uploaded file contains no valid data rows." 
+export const BulkImportPayloadSchema = z.array(BulkImportRowSchema).min(1, {
+  message: 'The uploaded file contains no valid data rows.',
 });
 
 export type BulkImportRowInput = z.infer<typeof BulkImportRowSchema>;
-
 export type QuestionSubmissionInput = z.infer<typeof QuestionSubmissionSchema>;
-
-
-export type QuestionSubmissionRawInput = z.input<typeof QuestionSubmissionSchema>;
+export type QuestionSubmissionRawInput = z.input<
+  typeof QuestionSubmissionSchema
+>;

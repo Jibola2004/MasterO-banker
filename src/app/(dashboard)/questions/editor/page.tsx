@@ -1,5 +1,7 @@
 import { connection } from 'next/server';
+import { redirect } from 'next/navigation';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { UserRepository } from '@/repositories/user.repository';
 import { TaxonomyRepository } from '@/repositories/taxonomy.repository';
 import { TaxonomyService } from '@/services/taxonomy.service';
 import { QuestionRepository } from '@/repositories/question.repository';
@@ -13,71 +15,79 @@ async function EditorContent({
   searchParams: Promise<{ id?: string }>;
 }) {
   await connection();
-  const { id } = await searchParams;
+
+  const resolvedParams = await searchParams;
+  const existingId = resolvedParams?.id;
 
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) redirect('/login');
+
+  const userRepository = new UserRepository(supabase);
+  const role = await userRepository.getUserRole(user.id);
+
+  let allowedSubjectIds: string[] | undefined = undefined;
+  if (role !== 'Admin' && role !== 'Superuser') {
+    const assigned = await userRepository.getUserAssignedSubjects(user.id);
+    allowedSubjectIds = assigned.map((s) => s.id);
+  }
 
   const taxonomyRepository = new TaxonomyRepository(supabase);
   const taxonomyService = new TaxonomyService(taxonomyRepository);
-  const subjects = await taxonomyService.getAllSubjects();
+  const curriculum = await taxonomyService.getEditorCurriculumTrees(allowedSubjectIds);
 
-  let initialData = null;
-  let existingId = null;
-
-  if (id) {
+  let initialData: any = undefined;
+  if (existingId) {
     const questionRepository = new QuestionRepository(supabase);
     const questionService = new QuestionService(questionRepository);
+    const rawQuestion = await questionService.getQuestionById(existingId);
 
-    try {
-      const rawQuestion = await questionService.getQuestionById(id);
-      const metadata =
+    if (rawQuestion) {
+      const meta =
         typeof rawQuestion.qti_metadata === 'string'
           ? JSON.parse(rawQuestion.qti_metadata)
-          : rawQuestion.qti_metadata;
-
-      existingId = rawQuestion.id;
+          : rawQuestion.qti_metadata || {};
 
       initialData = {
         type: rawQuestion.type,
-        subjectId: rawQuestion.subject_id,
-        difficulty: metadata.difficulty || 'medium',
-        tags: metadata.tags || [],
-        timeLimitSeconds: metadata.timeLimitSeconds ?? 60,
-        explanation: metadata.explanation || '',
-        content: metadata.content || '',
-        options: metadata.options || [
+        subjectId: rawQuestion.subject_id || '',
+        sectionId: rawQuestion.section_id || '',
+        topicId: rawQuestion.topic_id || '',
+        subTopicId: rawQuestion.sub_topic_id || '',
+        difficulty: meta.difficulty || rawQuestion.difficulty || 'medium',
+        tags: meta.tags || [],
+        timeLimitSeconds: meta.timeLimitSeconds ?? 60,
+        explanation: meta.explanation || '',
+        content: meta.content || '',
+        options: meta.options || [
           { id: 'A', text: '', isCorrect: true },
           { id: 'B', text: '', isCorrect: false },
         ],
-        correctAnswer: metadata.correctAnswer ?? true,
-        acceptableAnswers: metadata.acceptableAnswers
-          ? metadata.acceptableAnswers.map((ans: string) => ({ value: ans }))
-          : [{ value: '' }],
+        correctAnswer: meta.correctAnswer ?? true,
+        acceptableAnswers: (meta.acceptableAnswers || ['']).map((v: string) => ({
+          value: v,
+        })),
+        caseSensitive: meta.caseSensitive ?? false,
+        modelAnswer: meta.modelAnswer || '',
+        wordLimit: meta.wordLimit ?? undefined,
+        markingPoints:
+          Array.isArray(meta.markingPoints) && meta.markingPoints.length > 0
+            ? meta.markingPoints.map((v: string) => ({ value: v }))
+            : [{ value: '' }],
       };
-    } catch (e) {
-      console.error('Failed to load question for editing.', e);
     }
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-gray-900">
-          {existingId ? 'Edit Question' : 'Question Authoring Engine'}
-        </h1>
-        <p className="mt-2 text-gray-500">
-          {existingId
-            ? 'Update your existing question. Editing an approved question will safely generate a new draft version.'
-            : 'Draft new questions using rich text, LaTeX equations, inline images, time limits, and answer explanations.'}
-        </p>
-      </div>
-
-      <QuestionForm
-        subjects={subjects || []}
-        initialData={initialData}
-        existingId={existingId}
-      />
-    </div>
+    <QuestionForm
+      key={existingId || 'new'}
+      curriculum={curriculum || []}
+      initialData={initialData}
+      existingId={existingId}
+    />
   );
 }
 
@@ -87,14 +97,25 @@ export default function EditorPage({
   searchParams: Promise<{ id?: string }>;
 }) {
   return (
-    <DynamicSuspense
-      fallback={
-        <div className="mx-auto max-w-5xl rounded-xl border bg-white p-12 text-center text-sm text-gray-500">
-          Loading question editor...
-        </div>
-      }
-    >
-      <EditorContent searchParams={searchParams} />
-    </DynamicSuspense>
+    <div className="mx-auto max-w-5xl space-y-8">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight text-gray-900">
+          Question Authoring Engine
+        </h1>
+        <p className="mt-2 text-gray-500">
+          Select a Subject, Section, Topic, and Subtopic to automatically load curriculum tags, then author your question.
+        </p>
+      </div>
+
+      <DynamicSuspense
+        fallback={
+          <div className="rounded-xl border bg-white p-12 text-center text-sm text-gray-500">
+            Loading authoring engine...
+          </div>
+        }
+      >
+        <EditorContent searchParams={searchParams} />
+      </DynamicSuspense>
+    </div>
   );
 }

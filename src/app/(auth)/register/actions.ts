@@ -11,6 +11,8 @@ import {
   type RegisterInput,
   type ForgotPasswordInput,
   type VerifyOtpInput,
+  ResetPasswordSchema,
+  ResetPasswordInput,
 } from '@/core/schemas/auth.schema';
 import type { ActionResponse } from '@/core/types/action-response';
 
@@ -83,7 +85,9 @@ export async function verifyOtpAction(formData: VerifyOtpInput): Promise<ActionR
 
     const { role } = await authService.verifyOtp(validatedFields.data);
 
-    if (role === 'Superuser' || role === 'Admin') {
+    if (validatedFields.data.type === 'recovery') {
+      redirectPath = '/reset-password'; // change if your route is /update-password
+    } else if (role === 'Superuser' || role === 'Admin') {
       redirectPath = '/admin';
     } else if (role === 'HOD') {
       redirectPath = '/hod';
@@ -100,6 +104,47 @@ export async function verifyOtpAction(formData: VerifyOtpInput): Promise<ActionR
 }
 
 
+export async function resetPasswordAction(
+  formData: ResetPasswordInput
+): Promise<ActionResponse> {
+  const validatedFields = ResetPasswordSchema.safeParse(formData);
+
+  if (!validatedFields.success) {
+    return { success: false, error: validatedFields.error.issues[0].message };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return {
+        success: false,
+        error: 'Your recovery session has expired. Please request a new code.',
+      };
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: validatedFields.data.password,
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    // Sign out so the user logs in fresh with their new password
+    await supabase.auth.signOut();
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error.message || 'Failed to update password.',
+    };
+  }
+
+  redirect('/login');
+}
 
 
 

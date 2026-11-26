@@ -50,10 +50,15 @@ export async function proxy(request: NextRequest) {
   const isAuthPage =
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
-    pathname.startsWith('/forgot-password') ||
-    pathname.startsWith('/verify-otp');
+    pathname.startsWith('/forgot-password');
 
-  const isPublicRoute = pathname === '/' || isAuthPage;
+  const isVerifyOtpPage = pathname.startsWith('/verify-otp');
+
+  const isPasswordResetPage =
+    pathname.startsWith('/reset-password') ||
+    pathname.startsWith('/update-password');
+
+  const isPublicRoute = pathname === '/' || isAuthPage || isVerifyOtpPage;
 
   // 1. Block unauthenticated access to all non-public routes
   if (!user && !isPublicRoute) {
@@ -70,7 +75,7 @@ export async function proxy(request: NextRequest) {
       .eq('user_id', user.id)
       .maybeSingle();
 
-  const rolesField = roleData?.roles as unknown as
+    const rolesField = roleData?.roles as unknown as
       | { name?: string }
       | { name?: string }[]
       | null
@@ -90,8 +95,13 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    // Lock Unassigned users strictly inside /pending-approval
-    if (effectiveRole === 'Unassigned' && !pathname.startsWith('/pending-approval')) {
+    // Lock Unassigned users strictly inside /pending-approval (except during OTP / password reset)
+    if (
+      effectiveRole === 'Unassigned' &&
+      !pathname.startsWith('/pending-approval') &&
+      !isPasswordResetPage &&
+      !isVerifyOtpPage
+    ) {
       const url = request.nextUrl.clone();
       url.pathname = '/pending-approval';
       return NextResponse.redirect(url);

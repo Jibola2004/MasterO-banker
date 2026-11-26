@@ -17,34 +17,38 @@ async function HodContent() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect('/login');
-  }
+  if (!user) redirect('/login');
 
   const userRepository = new UserRepository(supabase);
-  const [role, assignedSubjects] = await Promise.all([
-    userRepository.getUserRole(user.id),
-    userRepository.getUserAssignedSubjects(user.id),
-  ]);
+  const role = await userRepository.getUserRole(user.id);
+
+  // Admins/Superusers see all subjects; HODs see their assigned subjects
+  let subjectIds: string[] = [];
+  if (role === 'Admin' || role === 'Superuser') {
+    const taxonomyRepo = new TaxonomyRepository(supabase);
+    const allSubjects = await taxonomyRepo.getSubjects();
+    subjectIds = (allSubjects || []).map((s: any) => s.id);
+  } else {
+    const assigned = await userRepository.getUserAssignedSubjects(user.id);
+    subjectIds = assigned.map((s) => s.id);
+  }
 
   const hodRepository = new HodRepository(supabase);
   const hodService = new HodService(hodRepository);
   const taxonomyRepository = new TaxonomyRepository(supabase);
   const taxonomyService = new TaxonomyService(taxonomyRepository);
 
-  // Admins/Superusers see all subjects; HODs see their assigned subjects
-  let targetSubjectIds = assignedSubjects.map((s) => s.id);
-  if (role === 'Admin' || role === 'Superuser') {
-    const allSubjects = await taxonomyService.getAllSubjects();
-    targetSubjectIds = (allSubjects || []).map((s: any) => s.id);
-  }
-
   const [applicants, curriculum] = await Promise.all([
-    hodService.getPendingApplicants(targetSubjectIds),
-    taxonomyService.getDepartmentCurriculum(targetSubjectIds),
+    hodService.getPendingApplicants(subjectIds),
+    taxonomyService.getDepartmentCurriculum(subjectIds),
   ]);
 
-  return <HodWorkspace applicants={applicants} curriculum={curriculum} />;
+  return (
+    <HodWorkspace
+      applicants={applicants || []}
+      curriculum={curriculum || []}
+    />
+  );
 }
 
 export default function HodDashboardPage() {
@@ -55,14 +59,14 @@ export default function HodDashboardPage() {
           Head of Department (HOD) Panel
         </h1>
         <p className="mt-1 text-gray-500">
-          Approve pending teacher applications for your department and manage your subject Topics and Subtopics.
+          Import syllabi, manage Sections, Topics, Subtopics, and Tags, and approve pending Teacher applications.
         </p>
       </div>
 
       <DynamicSuspense
         fallback={
           <div className="rounded-xl border bg-white p-12 text-center text-sm text-gray-500">
-            Loading department curriculum and pending approvals...
+            Loading department workspace...
           </div>
         }
       >

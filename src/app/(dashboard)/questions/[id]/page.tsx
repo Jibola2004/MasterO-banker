@@ -1,7 +1,7 @@
 import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Clock, Lightbulb } from 'lucide-react';
+import { ArrowLeft, Clock, FileText, Lightbulb } from 'lucide-react';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { QuestionRepository } from '@/repositories/question.repository';
 import { QuestionService } from '@/services/question.service';
@@ -167,6 +167,56 @@ async function ViewQuestionContent({
             </div>
           </div>
         )}
+
+        {/* Theory / Essay Rendering */}
+      {(question.type === 'essay' || question.type === 'theory') && (
+        <div className="space-y-4 rounded-lg border bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
+              <FileText className="h-5 w-5 text-gray-500" />
+              Theory / Essay Guidelines
+            </h2>
+            <div className="flex items-center gap-2">
+              {metadata.wordLimit && (
+                <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                  Max {metadata.wordLimit} words
+                </span>
+              )}
+              <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-semibold text-purple-700">
+                Manual Grading
+              </span>
+            </div>
+          </div>
+
+          {metadata.modelAnswer &&
+          metadata.modelAnswer.replace(/<[^>]*>/g, '').trim() !== '' ? (
+            <div className="rounded-md border border-green-200 bg-green-50/50 p-4">
+              <h3 className="mb-2 text-sm font-semibold text-green-900">
+                Model Answer
+              </h3>
+              <KatexHtml html={metadata.modelAnswer} />
+            </div>
+          ) : (
+            <p className="text-sm italic text-gray-500">
+              No model answer provided. Responses will be graded manually.
+            </p>
+          )}
+
+         {Array.isArray(metadata.markingPoints) &&
+            metadata.markingPoints.length > 0 && (
+              <div className="rounded-md border border-gray-200 bg-gray-50 p-4">
+                <h3 className="mb-2 text-sm font-semibold text-gray-900">
+                  Marking Points / Grading Criteria
+                </h3>
+                <ul className="list-disc space-y-1.5 pl-5 text-sm text-gray-700">
+                  {metadata.markingPoints.map((point: string, idx: number) => (
+                    <li key={idx}>{point}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+        </div>
+      )}
 
       {/* Answer Explanation Card */}
       {explanation && explanation.replace(/<[^>]*>/g, '').trim() !== '' && (

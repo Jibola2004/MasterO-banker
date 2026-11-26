@@ -130,7 +130,7 @@ export class QuestionService {
 
 
   
-  async processBulkImport(
+ async processBulkImport(
     fileBuffer: ArrayBuffer,
     authorId: string,
     availableSubjects: { id: string; name: string }[]
@@ -165,6 +165,12 @@ export class QuestionService {
       const type = row['Type'];
       const normalizedCorrect = normalize(row['Correct Answer']);
 
+      if (type !== 'theory' && !normalizedCorrect) {
+        throw new Error(
+          `Row ${index + 2}: 'Correct Answer' is required for ${type} questions.`
+        );
+      }
+
       let options: { id: string; text: string; isCorrect: boolean }[] = [];
       if (type === 'mcq') {
         options = [
@@ -198,7 +204,9 @@ export class QuestionService {
       }
 
       const qtiMetadata: any = {
-        difficulty: ['easy', 'medium', 'hard'].includes(row['Difficulty'].toLowerCase())
+        difficulty: ['easy', 'medium', 'hard'].includes(
+          row['Difficulty'].toLowerCase()
+        )
           ? row['Difficulty'].toLowerCase()
           : 'medium',
         content: row['Content'],
@@ -211,9 +219,22 @@ export class QuestionService {
               .filter(Boolean)
           : [],
         options: type === 'mcq' ? options : undefined,
-        correctAnswer: type === 'true_false' ? normalizedCorrect === 'true' : undefined,
+        correctAnswer:
+          type === 'true_false' ? normalizedCorrect === 'true' : undefined,
         acceptableAnswers:
           type === 'short_answer' ? [row['Correct Answer'].trim()] : undefined,
+        modelAnswer:
+          type === 'theory' ? row['Model Answer']?.trim() || '' : undefined,
+        markingPoints:
+          type === 'theory'
+            ? row['Marking Points']
+              ? row['Marking Points']
+                  .split(/[;|]/)
+                  .map((p) => p.trim())
+                  .filter(Boolean)
+              : []
+            : undefined,
+        wordLimit: type === 'theory' ? row['Word Limit'] : undefined,
       };
 
       payloads.push({
@@ -248,7 +269,7 @@ export class QuestionService {
           ? options.find((o: any) => o.isCorrect)?.text || ''
           : q.type === 'true_false'
             ? String(meta.correctAnswer ?? '')
-            : Array.isArray(meta.acceptableAnswers)
+            : q.type === 'short_answer' && Array.isArray(meta.acceptableAnswers)
               ? meta.acceptableAnswers.join(', ')
               : '';
 
@@ -264,6 +285,12 @@ export class QuestionService {
         'Option C': options[2]?.text || '',
         'Option D': options[3]?.text || '',
         'Correct Answer': correctAnswer,
+        'Model Answer': q.type === 'theory' ? meta.modelAnswer || '' : '',
+        'Marking Points':
+          q.type === 'theory' && Array.isArray(meta.markingPoints)
+            ? meta.markingPoints.join('; ')
+            : '',
+        'Word Limit': q.type === 'theory' ? meta.wordLimit ?? '' : '',
         Explanation: meta.explanation || '',
         'Time Limit (s)': meta.timeLimitSeconds ?? 60,
         Tags: Array.isArray(meta.tags) ? meta.tags.join(', ') : '',
