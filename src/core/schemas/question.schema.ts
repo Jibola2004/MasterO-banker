@@ -98,6 +98,9 @@ export const BulkImportRowSchema = z.object({
   'Subject Name': z.coerce
     .string()
     .min(1, { message: 'Subject Name is required.' }),
+  'Section Name': z.coerce.string().optional().default(''),
+  'Topic Name': z.coerce.string().optional().default(''),
+  'Subtopic Name': z.coerce.string().optional().default(''),
   Type: z.enum(['mcq', 'true_false', 'short_answer', 'theory'], {
     message: "Type must be 'mcq', 'true_false', 'short_answer', or 'theory'.",
   }),
@@ -115,14 +118,19 @@ export const BulkImportRowSchema = z.object({
   'Word Limit': z.preprocess(
     (val) =>
       val === '' || val === null || val === undefined ? undefined : Number(val),
-    z.number().int().min(10).max(10000).optional()
+    z
+      .number({ message: 'Word Limit must be a number.' })
+      .int({ message: 'Word Limit must be a whole number.' })
+      .min(10, { message: 'Word Limit must be at least 10 words.' })
+      .max(10000, { message: 'Word Limit cannot exceed 10,000 words.' })
+      .optional()
   ),
   Explanation: z.coerce.string().optional().default(''),
   'Time Limit (s)': z.coerce
-    .number()
-    .int()
-    .min(5)
-    .max(3600)
+    .number({ message: 'Time Limit (s) must be a number.' })
+    .int({ message: 'Time Limit (s) must be a whole number.' })
+    .min(5, { message: 'Time Limit (s) must be at least 5 seconds.' })
+    .max(3600, { message: 'Time Limit (s) cannot exceed 3600 seconds.' })
     .optional()
     .default(60),
   Tags: z.coerce.string().optional(),
@@ -132,8 +140,11 @@ export const BulkImportPayloadSchema = z.array(BulkImportRowSchema).min(1, {
   message: 'The uploaded file contains no valid data rows.',
 });
 
+
+
 export type BulkImportRowInput = z.infer<typeof BulkImportRowSchema>;
 export type QuestionSubmissionInput = z.infer<typeof QuestionSubmissionSchema>;
 export type QuestionSubmissionRawInput = z.input<
   typeof QuestionSubmissionSchema
 >;
+

@@ -3,13 +3,17 @@
 import { revalidatePath } from 'next/cache';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { QuestionRepository } from '@/repositories/question.repository';
-import { QuestionService } from '@/services/question.service';
+import { BulkImportPreviewResult, QuestionImportPreviewItem, QuestionService } from '@/services/question.service';
 import { QuestionSubmissionInput, QuestionSubmissionSchema } from '@/core/schemas/question.schema';
 import type { ActionResponse } from '@/core/types/action-response';
 
 
 import { TaxonomyRepository } from '@/repositories/taxonomy.repository';
 import { TaxonomyService } from '@/services/taxonomy.service';
+
+import { UserRepository } from '@/repositories/user.repository';
+
+
 
 export async function createQuestionAction(data: QuestionSubmissionInput): Promise<ActionResponse> {
   // 1. Initial schema validation
@@ -118,39 +122,7 @@ export async function editQuestionAction(id: string, data: QuestionSubmissionInp
 }
 
 
-export async function bulkImportQuestionsAction(formData: FormData): Promise<ActionResponse> {
-  const file = formData.get('file') as File;
-  
-  if (!file) {
-    return { success: false, error: 'No file provided for upload.' };
-  }
 
-  try {
-    const supabase = await createServerSupabaseClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    
-    if (!user) return { success: false, error: 'Unauthorized.' };
-
-    const questionRepository = new QuestionRepository(supabase);
-    const questionService = new QuestionService(questionRepository);
-    const taxonomyRepository = new TaxonomyRepository(supabase);
-    const taxonomyService = new TaxonomyService(taxonomyRepository);
-
-    // Fetch subjects for mapping
-    const subjects = await taxonomyService.getAllSubjects();
-    
-    // Extract ArrayBuffer for the SheetJS parser
-    const arrayBuffer = await file.arrayBuffer();
-
-    // Execute business logic
-    await questionService.processBulkImport(arrayBuffer, user.id, subjects || []);
-
-    revalidatePath('/questions');
-    return { success: true, message: 'Questions successfully imported as Drafts.' };
-  } catch (error: any) {
-    return { success: false, error: error.message || 'Bulk import failed.' };
-  }
-}
 
 
 export async function bulkExportQuestionsAction(): Promise<ActionResponse<string>> {
@@ -176,7 +148,9 @@ export async function bulkExportQuestionsAction(): Promise<ActionResponse<string
 }
 
 
-import { UserRepository } from '@/repositories/user.repository';
+
+
+
 
 export async function reviewQuestionAction(
   id: string,
@@ -249,5 +223,127 @@ export async function toggleFlagQuestionAction(
     };
   } catch (error: any) {
     return { success: false, error: error.message || 'Failed to update flag.' };
+  }
+}
+
+
+export async function previewBulkImportQuestionsAction(
+  formData: FormData
+): Promise<ActionResponse<BulkImportPreviewResult>> {
+  const file = formData.get('file') as File;
+
+  if (!file || file.size === 0) {
+    return { success: false, error: 'Please select a .xlsx or .csv file.' };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const userRepository = new UserRepository(supabase);
+    const role = await userRepository.getUserRole(user.id);
+
+    if (!role || role === 'Unassigned') {
+      return {
+        success: false,
+        error: 'Your account is not authorized to import questions.',
+      };
+    }
+
+    const assignedSubjects =
+      role === 'Admin' || role === 'Superuser'
+        ? undefined
+        : await userRepository.getUserAssignedSubjects(user.id);
+
+    const allowedSubjectIds = assignedSubjects?.map((s) => s.id);
+
+    const taxonomyRepository = new TaxonomyRepository(supabase);
+    const taxonomyService = new TaxonomyService(taxonomyRepository);
+    const subjects = await taxonomyService.getAllSubjects();
+
+    const targetSubjects = allowedSubjectIds
+      ? (subjects || []).filter((s: any) => allowedSubjectIds.includes(s.id))
+      : subjects || [];
+
+    const curriculumTree = await Promise.all(
+      targetSubjects.map((s: any) =>
+        taxonomyRepository.getFullCurriculumTree(s.id)
+      )
+    );
+
+    const questionRepository = new QuestionRepository(supabase);
+    const questionService = new QuestionService(questionRepository);
+
+    const arrayBuffer = await file.arrayBuffer();
+    const preview = await questionService.previewBulkImport(
+      arrayBuffer,
+      user.id,
+      curriculumTree.filter(Boolean),
+      allowedSubjectIds
+    );
+
+    return { success: true, data: preview };
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error.message || 'Failed to parse question spreadsheet.',
+    };
+  }
+}
+
+/**
+ * Step 2: Saves only the validated preview rows as Draft questions.
+ */
+export async function commitBulkImportQuestionsAction(
+  payloads: NonNullable<QuestionImportPreviewItem['payload']>[]
+): Promise<ActionResponse> {
+  if (!payloads || payloads.length === 0) {
+    return { success: false, error: 'There are no valid questions to save.' };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) return { success: false, error: 'Unauthorized.' };
+
+    const userRepository = new UserRepository(supabase);
+    const role = await userRepository.getUserRole(user.id);
+
+    const assignedSubjects =
+      role === 'Admin' || role === 'Superuser'
+        ? undefined
+        : await userRepository.getUserAssignedSubjects(user.id);
+
+    const allowedSubjectIds = assignedSubjects?.map((s) => s.id);
+
+    const questionRepository = new QuestionRepository(supabase);
+    const questionService = new QuestionService(questionRepository);
+
+    // Enforce authenticated author_id and draft status on every payload
+    const sanitizedPayloads = payloads.map((p) => ({
+      ...p,
+      author_id: user.id,
+      status: 'draft' as const,
+    }));
+
+    await questionService.commitBulkImport(sanitizedPayloads, allowedSubjectIds);
+
+    revalidatePath('/questions');
+    return {
+      success: true,
+      message: `${sanitizedPayloads.length} valid question(s) imported as Drafts.`,
+    };
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error.message || 'Failed to save imported questions.',
+    };
   }
 }
