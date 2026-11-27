@@ -57,7 +57,7 @@ export class HodRepository {
    * Promotes an Unassigned user to 'Teacher', assigns them to the subject in user_subjects,
    * and clears their pending requested_subject_id.
    */
-  async approveApplicantAsTeacher(userId: string, subjectId: string) {
+ async approveApplicantAsTeacher(userId: string, subjectId: string) {
     // 1. Lookup 'Teacher' role ID
     const { data: roleData, error: roleError } = await this.supabase
       .from('roles')
@@ -70,14 +70,23 @@ export class HodRepository {
     }
 
     // 2. Replace 'Unassigned' role with 'Teacher'
-    await this.supabase.from('user_roles').delete().eq('user_id', userId);
+    const { error: deleteRoleError } = await this.supabase
+      .from('user_roles')
+      .delete()
+      .eq('user_id', userId);
+
+    if (deleteRoleError) {
+      console.error('[HodRepository.approveApplicantAsTeacher] Role delete error:', deleteRoleError.message);
+      throw new Error(`Failed to clear existing role: ${deleteRoleError.message}`);
+    }
+
     const { error: insertRoleError } = await this.supabase
       .from('user_roles')
       .insert([{ user_id: userId, role_id: roleData.id }]);
 
     if (insertRoleError) {
       console.error('[HodRepository.approveApplicantAsTeacher] Role update error:', insertRoleError.message);
-      throw new Error('Failed to promote user to Teacher.');
+      throw new Error(`Failed to promote user to Teacher: ${insertRoleError.message}`);
     }
 
     // 3. Map user to the approved subject
@@ -87,13 +96,17 @@ export class HodRepository {
 
     if (subjectError && subjectError.code !== '23505') {
       console.error('[HodRepository.approveApplicantAsTeacher] Subject link error:', subjectError.message);
-      throw new Error('Failed to assign subject to the new Teacher.');
+      throw new Error(`Failed to assign subject to the new Teacher: ${subjectError.message}`);
     }
 
     // 4. Clear requested_subject_id
-    await this.supabase
+    const { error: userUpdateError } = await this.supabase
       .from('users')
       .update({ requested_subject_id: null })
       .eq('id', userId);
+
+    if (userUpdateError) {
+      console.error('[HodRepository.approveApplicantAsTeacher] User update error:', userUpdateError.message);
+    }
   }
 }
