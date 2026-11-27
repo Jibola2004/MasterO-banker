@@ -132,7 +132,7 @@ describe('AuthService Unit Tests', () => {
           ...validRegisterInput,
           requestedSubjectId: 'invalid-uuid',
         })
-      ).rejects.toThrow('Please select a valid subject of interest.');
+      ).rejects.toThrow('Please select the subject you teach.');
 
       expect(mockSupabase.auth.signUp).not.toHaveBeenCalled();
     });

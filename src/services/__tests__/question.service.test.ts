@@ -232,9 +232,31 @@ describe('QuestionService Unit Tests', () => {
 
   describe('Bulk Operations (Import/Export)', () => {
     const authorId = 'author-123';
-    const availableSubjects = [
-      { id: 'sub-math-123', name: 'Mathematics' },
-      { id: 'sub-sci-456', name: 'Science' },
+    const mockCurriculumTree = [
+      {
+        id: 'sub-math-123',
+        name: 'Mathematics',
+        sections: [
+          {
+            id: 'sec-alg-1',
+            name: 'Section II: Algebra',
+            topics: [
+              {
+                id: 'top-eq-1',
+                name: 'Linear Equations',
+                sub_topics: [
+                  { id: 'subtop-1', name: 'One-variable equations' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'sub-sci-456',
+        name: 'Science',
+        sections: [],
+      },
     ];
 
     const createDummyExcelBuffer = (data: any[]) => {
@@ -244,11 +266,14 @@ describe('QuestionService Unit Tests', () => {
       return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
     };
 
-    describe('processBulkImport', () => {
-      it('successfully parses, validates, and formats a mixed batch of questions', async () => {
+    describe('previewBulkImport', () => {
+      it('parses, validates, and flags valid vs invalid rows without writing to DB', async () => {
         const rawExcelData = [
           {
             'Subject Name': 'Mathematics',
+            'Section Name': 'Section II: Algebra',
+            'Topic Name': 'Linear Equations',
+            'Subtopic Name': 'One-variable equations',
             Type: 'mcq',
             Difficulty: 'hard',
             Content: 'What is 2 + 2?',
@@ -267,52 +292,6 @@ describe('QuestionService Unit Tests', () => {
             Content: 'The Earth is flat.',
             'Correct Answer': 'false',
           },
-        ];
-
-        const buffer = createDummyExcelBuffer(rawExcelData);
-        mockRepository.createQuestionsBatch.mockResolvedValue([{ id: 'batch-success' }]);
-
-        await service.processBulkImport(buffer, authorId, availableSubjects);
-
-        expect(mockRepository.createQuestionsBatch).toHaveBeenCalledTimes(1);
-
-        const batchedPayloads = mockRepository.createQuestionsBatch.mock.calls[0][0];
-        expect(batchedPayloads).toHaveLength(2);
-
-        expect(batchedPayloads[0].subject_id).toBe('sub-math-123');
-        expect(batchedPayloads[0].qti_metadata.options).toHaveLength(4);
-        expect(batchedPayloads[0].qti_metadata.options[1].isCorrect).toBe(true);
-        expect(batchedPayloads[0].qti_metadata.explanation).toBe('2 + 2 equals 4.');
-        expect(batchedPayloads[0].qti_metadata.timeLimitSeconds).toBe(45);
-        expect(batchedPayloads[0].qti_metadata.tags).toEqual(['addition', 'basic']);
-
-        expect(batchedPayloads[1].subject_id).toBe('sub-sci-456');
-        expect(batchedPayloads[1].qti_metadata.correctAnswer).toBe(false);
-        expect(batchedPayloads[1].qti_metadata.timeLimitSeconds).toBe(60);
-      });
-
-      it('throws a Zod validation error if the raw spreadsheet headers or data are invalid', async () => {
-        const rawExcelData = [
-          {
-            'Subject Name': 'Mathematics',
-            Type: 'invalid_type_string',
-            Content: '',
-            'Correct Answer': '4',
-          },
-        ];
-        const buffer = createDummyExcelBuffer(rawExcelData);
-
-        await expect(
-          service.processBulkImport(buffer, authorId, availableSubjects)
-        ).rejects.toThrow(
-          "Row 2: Type - Type must be 'mcq', 'true_false', or 'short_answer'."
-        );
-
-        expect(mockRepository.createQuestionsBatch).not.toHaveBeenCalled();
-      });
-
-      it('throws an error if a subject name does not match the database', async () => {
-        const rawExcelData = [
           {
             'Subject Name': 'History',
             Type: 'short_answer',
@@ -320,12 +299,114 @@ describe('QuestionService Unit Tests', () => {
             'Correct Answer': 'Allies',
           },
         ];
+
         const buffer = createDummyExcelBuffer(rawExcelData);
 
+        const result = await service.previewBulkImport(
+          buffer,
+          authorId,
+          mockCurriculumTree
+        );
+
+        expect(result.stats.total).toBe(3);
+        expect(result.stats.validCount).toBe(2);
+        expect(result.stats.invalidCount).toBe(1);
+
+        // Row 2: Valid MCQ with curriculum mapping
+        expect(result.items[0].isValid).toBe(true);
+        expect(result.items[0].payload?.subject_id).toBe('sub-math-123');
+        expect(result.items[0].payload?.section_id).toBe('sec-alg-1');
+        expect(result.items[0].payload?.topic_id).toBe('top-eq-1');
+        expect(result.items[0].payload?.sub_topic_id).toBe('subtop-1');
+        expect(result.items[0].payload?.qti_metadata.options).toHaveLength(4);
+        expect(result.items[0].payload?.qti_metadata.options[1].isCorrect).toBe(true);
+        expect(result.items[0].payload?.qti_metadata.explanation).toBe('2 + 2 equals 4.');
+        expect(result.items[0].payload?.qti_metadata.timeLimitSeconds).toBe(45);
+        expect(result.items[0].payload?.qti_metadata.tags).toEqual(['addition', 'basic']);
+
+        // Row 3: Valid True/False
+        expect(result.items[1].isValid).toBe(true);
+        expect(result.items[1].payload?.subject_id).toBe('sub-sci-456');
+        expect(result.items[1].payload?.qti_metadata.correctAnswer).toBe(false);
+        expect(result.items[1].payload?.qti_metadata.timeLimitSeconds).toBe(60);
+
+        // Row 4: Invalid Subject flagged in preview
+        expect(result.items[2].isValid).toBe(false);
+        expect(result.items[2].errors[0]).toContain('Subject "History" does not exist');
+        expect(mockRepository.createQuestionsBatch).not.toHaveBeenCalled();
+      });
+
+      it('flags invalid Zod fields and unassigned subjects as invalid preview rows', async () => {
+        const rawExcelData = [
+          {
+            'Subject Name': 'Science',
+            Type: 'invalid_type_string',
+            Content: '',
+            'Correct Answer': '4',
+          },
+        ];
+        const buffer = createDummyExcelBuffer(rawExcelData);
+
+        const result = await service.previewBulkImport(
+          buffer,
+          authorId,
+          mockCurriculumTree,
+          ['sub-math-123']
+        );
+
+        expect(result.stats.validCount).toBe(0);
+        expect(result.stats.invalidCount).toBe(1);
+        expect(result.items[0].isValid).toBe(false);
+        expect(result.items[0].errors.join(' ')).toContain(
+          "Type: Type must be 'mcq', 'true_false', 'short_answer', or 'theory'."
+        );
+        expect(result.items[0].errors.join(' ')).toContain(
+          'You are not assigned to "Science".'
+        );
+      });
+    });
+
+    describe('commitBulkImport', () => {
+      it('saves validated payloads via createQuestionsBatch', async () => {
+        const validPayloads = [
+          {
+            subject_id: 'sub-math-123',
+            section_id: null,
+            topic_id: null,
+            sub_topic_id: null,
+            author_id: authorId,
+            type: 'mcq',
+            status: 'draft' as const,
+            qti_metadata: { content: '2+2?', options: [] },
+          },
+        ];
+
+        mockRepository.createQuestionsBatch.mockResolvedValue([{ id: 'q-1' }]);
+
+        await service.commitBulkImport(validPayloads, ['sub-math-123']);
+
+        expect(mockRepository.createQuestionsBatch).toHaveBeenCalledTimes(1);
+        expect(mockRepository.createQuestionsBatch).toHaveBeenCalledWith(validPayloads);
+      });
+
+      it('blocks saving questions for an unauthorized subject', async () => {
+        const unauthorizedPayloads = [
+          {
+            subject_id: 'sub-sci-456',
+            section_id: null,
+            topic_id: null,
+            sub_topic_id: null,
+            author_id: authorId,
+            type: 'true_false',
+            status: 'draft' as const,
+            qti_metadata: { content: 'Test', correctAnswer: true },
+          },
+        ];
+
         await expect(
-          service.processBulkImport(buffer, authorId, availableSubjects)
+          service.commitBulkImport(unauthorizedPayloads, ['sub-math-123'])
         ).rejects.toThrow(
-          "Row 2: Subject 'History' not found in the database. Please ensure exact spelling."
+          'One or more questions belong to a subject not assigned to you.'
         );
 
         expect(mockRepository.createQuestionsBatch).not.toHaveBeenCalled();

@@ -126,13 +126,15 @@ export const BulkImportRowSchema = z.object({
       .optional()
   ),
   Explanation: z.coerce.string().optional().default(''),
-  'Time Limit (s)': z.coerce
-    .number({ message: 'Time Limit (s) must be a number.' })
-    .int({ message: 'Time Limit (s) must be a whole number.' })
-    .min(5, { message: 'Time Limit (s) must be at least 5 seconds.' })
-    .max(3600, { message: 'Time Limit (s) cannot exceed 3600 seconds.' })
-    .optional()
-    .default(60),
+  'Time Limit (s)': z.preprocess(
+    (val) =>
+      val === '' || val === null || val === undefined ? 60 : Number(val),
+    z
+      .number({ message: 'Time Limit (s) must be a number.' })
+      .int({ message: 'Time Limit (s) must be a whole number.' })
+      .min(5, { message: 'Time Limit (s) must be at least 5 seconds.' })
+      .max(3600, { message: 'Time Limit (s) cannot exceed 3600 seconds.' })
+  ),
   Tags: z.coerce.string().optional(),
 });
 
