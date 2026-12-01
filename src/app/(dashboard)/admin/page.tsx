@@ -41,7 +41,7 @@ async function AdminMetrics() {
   const totalSubjects = subjects?.length || 0;
   const totalQuestions = questions?.length || 0;
   const pendingQuestions =
-    questions?.filter((q: any) => q.status === 'pending').length || 0;
+    questions?.filter((q: any) => q.status === 'draft').length || 0;
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -52,7 +52,7 @@ async function AdminMetrics() {
         <div className="mt-2 flex items-baseline justify-between">
           <span className="text-3xl font-bold text-slate-900">{totalQuestions}</span>
           <span className="text-xs font-medium text-amber-600">
-            {pendingQuestions} pending review
+            {pendingQuestions} draft review
           </span>
         </div>
       </div>
