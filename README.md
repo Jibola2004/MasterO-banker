@@ -202,7 +202,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](https://mastero-banker.vercel.app) in your browser.
 
 ### 3. Run Unit Tests & Production Build
 
