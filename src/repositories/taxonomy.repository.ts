@@ -599,4 +599,114 @@ export class TaxonomyRepository {
       throw new Error('Failed to remove tag from subtopic.');
     }
   }
+
+  /**
+   * Fetches EVERY subject in the database along with assigned HOD(s) and full nested curriculum
+   * (Subject -> Sections -> Topics -> Subtopics -> Tags) in read-only format.
+   */
+  
+
+  /**
+   * Fetches EVERY subject in the database along with assigned HOD(s) and full nested curriculum
+   * (Subject -> Sections -> Topics -> Subtopics -> Tags) in read-only format.
+   */
+  async getAllSubjectsCurriculumWithHods() {
+    const { data, error } = await this.supabase
+      .from('subjects')
+      .select(`
+        id,
+        name,
+        user_subjects (
+          users (
+            id,
+            full_name,
+            email,
+            user_roles (
+              roles ( name )
+            )
+          )
+        ),
+        sections (
+          id,
+          name,
+          topics (
+            id,
+            name,
+            sub_topics (
+              id,
+              name,
+              sub_topic_tags (
+                tags ( id, name )
+              )
+            )
+          )
+        )
+      `)
+      .order('name', { ascending: true });
+
+    if (error) {
+      console.error(
+        '[TaxonomyRepository.getAllSubjectsCurriculumWithHods] Error:',
+        error.message
+      );
+      throw new Error('Failed to load institutional curriculum overview.');
+    }
+
+    return (data || []).map((subject: any) => {
+      // Extract assigned HOD(s) for this subject
+      const hods = (subject.user_subjects || [])
+        .map((us: any) => {
+          const u = Array.isArray(us.users) ? us.users[0] : us.users;
+          if (!u) return null;
+
+          const roleObj = u.user_roles?.[0]?.roles;
+          const resolvedRole = Array.isArray(roleObj) ? roleObj[0] : roleObj;
+          if (resolvedRole?.name !== 'HOD') return null;
+
+          return {
+            id: u.id,
+            fullName: u.full_name,
+            email: u.email,
+          };
+        })
+        .filter(Boolean);
+
+      // Normalize nested Sections -> Topics -> Subtopics -> Tags
+      const sections = (subject.sections || [])
+        .map((sec: any) => ({
+          id: sec.id,
+          name: sec.name,
+          topics: (sec.topics || [])
+            .map((top: any) => ({
+              id: top.id,
+              name: top.name,
+              sub_topics: (top.sub_topics || [])
+                .map((sub: any) => ({
+                  id: sub.id,
+                  name: sub.name,
+                  tags: (sub.sub_topic_tags || [])
+                    .map((st: any) => {
+                      const tagObj = Array.isArray(st.tags) ? st.tags[0] : st.tags;
+                      return tagObj && tagObj.id && tagObj.name
+                        ? { id: tagObj.id, name: tagObj.name }
+                        : null;
+                    })
+                    .filter(Boolean),
+                }))
+                .sort((a: any, b: any) => a.name.localeCompare(b.name)),
+            }))
+            .sort((a: any, b: any) => a.name.localeCompare(b.name)),
+        }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name));
+
+      return {
+        id: subject.id,
+        name: subject.name,
+        hods,
+        sections,
+      };
+    });
+  }
+
+
 }

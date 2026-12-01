@@ -71,6 +71,13 @@ export class TaxonomyService {
     return await this.taxonomyRepository.createSubject(validatedData.data.name);
   }
 
+  /**
+   * Retrieves the complete read-only curriculum tree across all subjects for Superusers/Admins.
+   */
+  async getOverallCurriculum() {
+    return await this.taxonomyRepository.getAllSubjectsCurriculumWithHods();
+  }
+
   async updateSubject(input: UpdateSubjectInput) {
     const validatedData = UpdateSubjectSchema.safeParse(input);
     if (!validatedData.success) {
