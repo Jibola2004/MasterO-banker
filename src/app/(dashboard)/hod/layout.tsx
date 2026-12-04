@@ -1,6 +1,6 @@
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
-import { BookOpen, FileQuestion, FolderTree } from 'lucide-react';
+import { Book, BookOpen, FileQuestion, FolderTree } from 'lucide-react';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { UserRepository } from '@/repositories/user.repository';
 import { DynamicSuspense } from '@/components/shared/dynamic-suspense';
@@ -45,6 +45,12 @@ async function HodShell({ children }: { children: React.ReactNode }) {
       label: 'Draft Question',
       icon: <BookOpen className="h-4 w-4 shrink-0" />,
     },
+  {
+    href: "/exams",
+    label: "Exam Generator",
+    icon: <Book className='h-4 w-4 shrink-0'/>
+  },
+
   ];
 
   const subjectBadges =

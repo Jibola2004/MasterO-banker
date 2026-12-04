@@ -201,6 +201,13 @@ export function QuestionsNavbar({
               Draft Question
             </Link>
 
+            <Link
+  href="/exams"
+  className="rounded-md px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+>
+  Exam Generator
+</Link>
+
             {isHod && (
               <Link
                 href="/hod"
